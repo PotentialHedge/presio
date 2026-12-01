@@ -10,16 +10,16 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@sentry/node": "^11.10.0",
-    "@supabase/supabase-js": "^2.118.0",
-    "better-sqlite3": "^13.0.3",
+    "@sentry/node": "^11.20.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "better-sqlite3": "^13.2.0",
     "cors": "^2.8.6",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
     "multer": "^2.5.0",
     "nanoid": "^6.0.2",
-    "pdfjs-dist": "^6.4.299",
+    "pdfjs-dist": "^6.5.438",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
@@ -30,9 +30,9 @@
     "@types/multer": "^2.3.0",
     "@types/supertest": "^7.2.1",
     "socket.io-client": "^4.8.4",
-    "supertest": "^7.3.1",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }
