@@ -19,7 +19,17 @@ const IDENTITY: SlideZoom = { scale: 1, x: 0, y: 0 };
 interface PinchZoomOptions {
   /** Reports whether a gesture is in progress or the slide is zoomed. */
   onActiveChange?: (active: boolean) => void;
+  /** Also zoom with wheel events: a trackpad pinch (which arrives as a wheel
+   *  with ctrlKey set) or ⌘/Ctrl + scroll zooms around the pointer, and a
+   *  plain scroll pans while zoomed. For desktop-only hosts (the VS Code
+   *  preview), where there's no touch screen to pinch on. */
+  wheel?: boolean;
 }
+
+// How fast a wheel delta (px) scales: a trackpad pinch sends small deltas, a
+// mouse wheel's ⌘/Ctrl + scroll larger ones, clamped so one notch isn't a leap.
+const WHEEL_ZOOM_SPEED = 0.01;
+const WHEEL_MAX_DELTA = 50;
 
 // Pinch-to-zoom and pan for the current-slide surface, built on pointer events
 // so it behaves the same on iOS and Android touch screens. Two fingers pinch
@@ -35,7 +45,7 @@ interface PinchZoomOptions {
 // that should move with the slide content.
 export function useSlidePinchZoom(
   ref: RefObject<HTMLElement | null>,
-  { onActiveChange }: PinchZoomOptions
+  { onActiveChange, wheel = false }: PinchZoomOptions
 ) {
   const [zoom, setZoom] = useState<SlideZoom>(IDENTITY);
   // Latest values for the listeners; kept in refs so they are bound once and
@@ -190,6 +200,40 @@ export function useSlidePinchZoom(
       lastTap.current = null;
     };
   }, [ref, clampToSurface]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!wheel || !el) return;
+    const onWheel = (e: WheelEvent) => {
+      const z = zoomRef.current;
+      // Lines or pages (some mice) to pixels, roughly.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const dx = e.deltaX * unit;
+      const dy = e.deltaY * unit;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const step = Math.max(-WHEEL_MAX_DELTA, Math.min(WHEEL_MAX_DELTA, dy));
+        const scale = z.scale * Math.exp(-step * WHEEL_ZOOM_SPEED);
+        // Keep the content point under the pointer where it is.
+        const cx = (px - z.x) / z.scale;
+        const cy = (py - z.y) / z.scale;
+        const next = clampToSurface({ scale, x: px - cx * scale, y: py - cy * scale });
+        zoomRef.current = next;
+        setZoom(next);
+      } else if (z.scale > 1) {
+        e.preventDefault();
+        const next = clampToSurface({ ...z, x: z.x - dx, y: z.y - dy });
+        zoomRef.current = next;
+        setZoom(next);
+      }
+    };
+    // Not passive: preventDefault keeps the browser from zooming the page.
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ref, wheel, clampToSurface]);
 
   const active = gesturing || zoom.scale > 1;
   useEffect(() => {
