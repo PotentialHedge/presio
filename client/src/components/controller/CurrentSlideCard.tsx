@@ -24,16 +24,18 @@ interface Props {
   /** Plugins' layers on the slide (live "slide" surfaces), and which slide. */
   plugins?: PluginHostState;
   slide?: number;
+  /** Zoom with a trackpad pinch / ⌘-scroll too, not just touch (useSlidePinchZoom). */
+  wheelZoom?: boolean;
 }
 
 export const CurrentSlideCard = forwardRef<HTMLDivElement, Props>(
-  ({ links = [], onLinkGoTo, onZoomActiveChange, onZoomChange, plugins, slide }, ref) => {
+  ({ links = [], onLinkGoTo, onZoomActiveChange, onZoomChange, plugins, slide, wheelZoom }, ref) => {
     // Pinch to zoom the composed slide (rendered page, links and plugins'
     // layers move together). Local to this device. Two fingers always pinch
     // and pan, even where a plugin's layer is taking input (a drawing tool):
     // SlideLayers hands those touches on to this.
     const surfaceRef = useRef<HTMLDivElement | null>(null);
-    const { zoom, reset: resetZoom } = useSlidePinchZoom(surfaceRef, { onActiveChange: onZoomActiveChange });
+    const { zoom, reset: resetZoom } = useSlidePinchZoom(surfaceRef, { onActiveChange: onZoomActiveChange, wheel: wheelZoom });
 
     const page = useContainedCanvasRect(ref as React.RefObject<HTMLDivElement | null>, slide);
     const surface = useElementSize(surfaceRef);

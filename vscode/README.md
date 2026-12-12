@@ -18,6 +18,8 @@ you were on.
 - **Keys:** ←/→ (also Space, PgUp/PgDn) change slides, ⌘←/⌘→ (or Home/End) go to the first/last, and
   ⌥←/⌥→ jump between sections, the PDF outline's top-level entries (Typst `=` headings, LaTeX
   `\section`s). Plugin shortcuts work too (`k` play/pause media, `r` restart, `p` pen…).
+- **Zoom:** pinch on the trackpad (or ⌘/Ctrl + scroll) to zoom into the slide around the pointer; scroll
+  to pan while zoomed, and the button in the corner goes back to fit.
 - **Speaker notes:** click them to edit. Edits are saved into the PDF. If the PDF is built from a source
   file, the next build replaces them, so copy them into the source to keep them.
 - **Open in Presio:** the button in the preview's footer (or its editor title, or *Presio: Open in

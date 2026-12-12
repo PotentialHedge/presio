@@ -41,7 +41,11 @@ export function PreviewApp() {
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
   const initial = viewState();
   const [slide, setSlide] = useState(initial.slide ?? 1);
-  const [showNotes, setShowNotes] = useState(initial.notes ?? true);
+  // The notes panel opens by itself only for a deck that has notes; once the
+  // panel is toggled, that choice holds for this editor.
+  const [notesChoice, setNotesChoice] = useState<boolean | undefined>(initial.notes);
+  const [hasNotes, setHasNotes] = useState(false);
+  const showNotes = notesChoice ?? hasNotes;
   const [showThumbs, setShowThumbs] = useState(initial.thumbnails ?? false);
   const [notesHeight, setNotesHeight] = useState(initial.notesHeight ?? NOTES.height);
   const [thumbsHeight, setThumbsHeight] = useState(initial.thumbsHeight ?? THUMBS.height);
@@ -79,6 +83,7 @@ export function PreviewApp() {
 
     const report = await inspectAttachments(pdf).catch(() => null);
     if (loadedRef.current !== next || !report) return;
+    setHasNotes(report.pages.some((p) => !!p.notes?.previewText?.trim()));
     const found: PreviewIssue[] = [];
     const attachments = [...report.pages.flatMap((p) => [...(p.notes ? [p.notes] : []), ...p.media]), ...report.orphans];
     for (const a of attachments) {
@@ -119,8 +124,8 @@ export function PreviewApp() {
   useEffect(() => post({ type: "ready" }), []);
 
   useEffect(() => {
-    setViewState({ slide: current, notes: showNotes, thumbnails: showThumbs, notesHeight, thumbsHeight });
-  }, [current, showNotes, showThumbs, notesHeight, thumbsHeight]);
+    setViewState({ slide: current, notes: notesChoice, thumbnails: showThumbs, notesHeight, thumbsHeight });
+  }, [current, notesChoice, showThumbs, notesHeight, thumbsHeight]);
 
   const goTo = useCallback((n: number) => setSlide(() => Math.min(Math.max(1, n), total || 1)), [total]);
 
@@ -189,6 +194,7 @@ export function PreviewApp() {
               onLinkGoTo={goTo}
               plugins={host}
               slide={current}
+              wheelZoom
             />
           </div>
           {showThumbs && (
@@ -207,7 +213,7 @@ export function PreviewApp() {
               height={notesHeight}
               min={NOTES.min}
               onResize={setNotesHeight}
-              onClose={() => setShowNotes(false)}
+              onClose={() => setNotesChoice(false)}
               className="border-t border-border flex"
             >
               {panels.map(({ plugin, panel }) => (
@@ -226,7 +232,7 @@ export function PreviewApp() {
         {/* Left: what's shown around the slide. */}
         <ToggleButton icon={GalleryHorizontalEnd} label="Slides" active={showThumbs} onClick={() => setShowThumbs((v) => !v)} />
         {panels.length > 0 && (
-          <ToggleButton icon={NotebookText} label="Speaker notes" active={showNotes} onClick={() => setShowNotes((v) => !v)} />
+          <ToggleButton icon={NotebookText} label="Speaker notes" active={showNotes} onClick={() => setNotesChoice(!showNotes)} />
         )}
         <PluginToggles host={host.host} plugins={plugins} />
         <div className="flex-1" />
