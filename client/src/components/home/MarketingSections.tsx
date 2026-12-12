@@ -41,6 +41,10 @@ const FEATURES = [
     body: "GIFs, MP4s and YouTube or Vimeo links play in place, inside the slide.",
   },
   {
+    title: "HTML animations",
+    body: "Embed an HTML page in a slide. Viewers follow along in sync, or play and explore it themselves.",
+  },
+  {
     title: "Drawing and laser pointer",
     body: "Annotate slides from the controller",
   },
@@ -108,8 +112,9 @@ export function IntegrationsSection() {
           </h2>
           <p className="max-w-[52ch] text-[15px] text-muted-foreground">
             Presio ships companion packages for both Typst and LaTeX. They attach speaker
-            notes and embedded media (GIFs, MP4s, YouTube/Vimeo) to your PDF in a format Presio
-            reads automatically — no manual annotation wiring needed.
+            notes and embedded media (GIFs, MP4s, YouTube/Vimeo, and with Typst, HTML animations)
+            to your PDF in a format Presio reads automatically — no manual annotation wiring
+            needed.
           </p>
         </div>
 
@@ -146,7 +151,10 @@ export function IntegrationsSection() {
     Remember to mention the funding agency before the next slide.
   ]
 
-  #media(path("figures/demo.gif"), width: 60%)`}
+  #media(path("figures/demo.gif"), width: 60%)
+
+  // An HTML page, with the files it loads
+  #media(path("orbit/index.html"), assets: (path("orbit/main.js"),))`}
             />
             <div className="mt-auto flex pt-4">
               <Button variant="outline" disabled={exampleBusy !== null} onClick={() => openExample("typst")}>
