@@ -29,8 +29,9 @@ export class Steps {
   readonly methods: MethodTable = {
     "slide.setSteps": {
       handler: (conn, p) => {
-        // Only the presenter's steps hold the deck.
-        if (this.core.ctx.role !== "presenter") return null;
+        // Only the presenter's steps hold the deck — or, with no presenter,
+        // this device's own (a handout).
+        if (this.core.ctx.role !== "presenter" && !this.core.ctx.session.solo) return null;
         const claim = { next: p.next === true, prev: p.prev === true };
         const prev = this.claims.get(conn);
         if (prev && prev.next === claim.next && prev.prev === claim.prev) return null;

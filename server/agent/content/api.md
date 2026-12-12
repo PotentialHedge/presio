@@ -70,6 +70,20 @@ curl -s BASE/api/plugins | jq '.plugins[] | {source, description}'
 
 **200:** `{ plugins: [{ source, id, owner, repo, description, stars, pushedAt, htmlUrl, avatarUrl, topics }], fetchedAt }`. Load one with `BASE/?plugins=<source>` (add `@<tag>` to pin a release). **502** when GitHub can't be searched and nothing is cached yet.
 
+## Handouts
+
+A handout is a deck shared by a short link, `BASE/h/<id>`, that anyone opens to page through on their own: no presenter, no live session. The page runs the deck's media and the plugins the handout was made with, and offers **Download PDF** and **Open in Presio** (copies the deck into the visitor's own Presio). The presenter makes one from the controller's Share dialog. A handout lives 30 days from when it was created or last updated.
+
+- `POST /api/handouts` — multipart `pdf` (required), `filename`, `plugins` (JSON `{ plugins: [{ id, url, hash, manifest }], settings: { [pluginId]: {...} } }`, the viewer-side plugins to run; omit for none). Hosted: header `Authorization: Bearer <login JWT>` (at most 10 live handouts per account). Local mode: no auth.
+  **200:** `{ id, ownerToken, totalSlides, expiresAt }`. Open `BASE/h/<id>`; keep `ownerToken` to change or delete it.
+- `GET /api/handouts/:id` — no auth — `{ id, filename, totalSlides, pdfUrl, plugins, expiresAt }`; **404** when unknown or expired.
+- `POST /api/handouts/:id/pdf` — header `x-handout-token: <ownerToken>` (or the owner's login JWT) — same fields as create: a new deck behind the same link; the 30 days start over. **200:** `{ id, totalSlides, expiresAt }`.
+- `DELETE /api/handouts/:id` — same auth — takes the link down and removes the PDF.
+
+```bash
+curl -s -F pdf=@deck.pdf BASE/api/handouts   # local mode; hosted needs -H "Authorization: Bearer …"
+```
+
 ## Handoff (used by the start page)
 
 - `GET /api/sessions/:id/handoff?t=TOKEN` — download staged PDF

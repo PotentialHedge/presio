@@ -45,12 +45,15 @@ export const TAKEOVER_PARAM = "takeover";
 
 /**
  * Where this URL belongs, when that isn't here: null to stay. The viewer
- * origin serves only the viewer; the app origin sends audiences to it, but
- * keeps a viewer this browser controls (the presenter's own viewer window, a
- * local deck, a demoted controller) and one handed over to take control.
+ * origin serves only the viewer and handouts (both run a presenter's
+ * plugins); the app origin sends audiences to it, but keeps a viewer this
+ * browser controls (the presenter's own viewer window, a local deck, a
+ * demoted controller) and one handed over to take control. A handout's
+ * "Open in Presio" (/h/:id/open) imports into the app origin's decks.
  */
 export function misplacedUrl(path: string, search: string): string | null {
   if (!split) return null;
+  if (/^\/h\/[^/]+\/?$/.test(path)) return onViewerOrigin ? null : `${viewerOrigin}${path}${search}`;
   const params = new URLSearchParams(search);
   const match = /^\/s\/([^/]+)\/?$/.exec(path);
   const isViewer = !!match && (params.get("role") ?? "viewer") === "viewer";

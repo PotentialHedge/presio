@@ -7,6 +7,9 @@
 // is already showing its first frame when its slide comes up rather than
 // the PDF's placeholder while it loads.
 //
+// With no presenter (a handout link: presio.session.solo), the device viewing
+// it drives its own media the way the presenter's does.
+//
 // Keyframes (a video's or an animation's): the presenter's next / previous
 // step through them before moving on to another slide. Next plays on to the
 // next keyframe and stops there (pressed while it plays, it skips straight
@@ -83,7 +86,12 @@ const NAV_COMMANDS: Record<string, string> = {
 };
 
 export function runSlide() {
-  const presenter = presio.role === "presenter";
+  // Who drives the media here: the presenter, or — with no presenter at all
+  // (a handout, presio.session.solo) — this device, for itself: the players'
+  // own controls, autoplay, and next / previous through keyframes. A solo
+  // device is alone like a local deck, so there's no one to route audio to
+  // or hand an animation to.
+  const presenter = presio.role === "presenter" || !!presio.session.solo;
   const root = document.getElementById("root")!;
   let placements: Placements = new Map();
   let slide = presio.slide.current;

@@ -29,6 +29,7 @@ import { ControllerNav, SlideCounter } from "@/components/controller/ControllerN
 import { ControllerMenu } from "@/components/controller/ControllerMenu";
 import { ControllerDashboard, type CardEntry } from "@/components/controller/ControllerDashboard";
 import { ShareDialog } from "@/components/controller/ShareDialog";
+import { HandoutLinkField } from "@/components/HandoutLinkField";
 import { ConfirmEndDialog } from "@/components/controller/ConfirmEndDialog";
 import { useJoinUrls } from "@/lib/joinUrl";
 import { ConfirmReplaceDialog } from "@/components/controller/ConfirmReplaceDialog";
@@ -660,6 +661,16 @@ export function ControllerView({
           onLogin={() => setLoginOpen(true)}
           onSync={syncOnline}
           onClose={() => setShareDialogOpen(false)}
+          handout={
+            <HandoutLinkField
+              deckId={id}
+              deck={deck}
+              plugins={plugins.plugins}
+              origin={lanOrigin}
+              loggedIn={loggedIn}
+              onLogin={() => setLoginOpen(true)}
+            />
+          }
           maxWidth={isMobile ? "max-w-[90%]" : "max-w-[50%]"}
         />
       )}

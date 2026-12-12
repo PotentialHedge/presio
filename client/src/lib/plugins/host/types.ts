@@ -9,7 +9,9 @@ export type PluginRole = "presenter" | "audience";
 export interface PluginContext {
   role: PluginRole;
   theme: "light" | "dark";
-  session: { id: string; local: boolean; joinUrl: string | null };
+  /** solo: nobody presents — this device pages through the deck on its own
+   *  (a handout link), so audience surfaces drive themselves. */
+  session: { id: string; local: boolean; joinUrl: string | null; solo?: boolean };
   slide: { current: number; total: number };
 }
 

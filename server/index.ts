@@ -8,6 +8,7 @@ import { getAllowedOrigins } from "./security.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
 import { endSessions } from "./lib/sessionLifecycle.js";
+import { sweepExpiredHandouts } from "./routes/handouts.js";
 
 const allowedOrigins = getAllowedOrigins();
 // See app.ts's corsOrigin: development and local/LAN use have no fixed origin
@@ -35,9 +36,13 @@ async function cleanupExpired() {
     .neq("status", "expired")
     .lt("expires_at", new Date().toISOString());
 
-  if (!expired?.length) return;
-  await endSessions({ supabase, io, socketState }, expired);
-  console.log(`Expired ${expired.length} session(s)`);
+  if (expired?.length) {
+    await endSessions({ supabase, io, socketState }, expired);
+    console.log(`Expired ${expired.length} session(s)`);
+  }
+
+  const handouts = await sweepExpiredHandouts(supabase);
+  if (handouts) console.log(`Expired ${handouts} handout(s)`);
 }
 
 // Run once at startup (the interval otherwise waits a full hour first), then

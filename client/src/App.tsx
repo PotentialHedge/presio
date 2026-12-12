@@ -17,6 +17,8 @@ const Present = lazy(() => import("@/pages/Present"));
 const Start = lazy(() => import("@/pages/Start"));
 const Share = lazy(() => import("@/pages/Share"));
 const CheckerPage = lazy(() => import("@/pages/checker/CheckerPage"));
+const Handout = lazy(() => import("@/pages/Handout"));
+const HandoutImport = lazy(() => import("@/pages/HandoutImport"));
 
 /** Sends a URL on the wrong side of the app/viewer origin split across (see
  *  lib/origins.ts) — on load, and on every in-app navigation after it. */
@@ -31,12 +33,13 @@ function OriginGuard({ children }: { children: React.ReactNode }) {
 }
 
 /** Starts session recording on any page but a presentation, which decides
- *  for itself once its role settles — viewers are never recorded. The viewer
- *  origin serves nothing else, so it never records at all. */
+ *  for itself once its role settles — viewers are never recorded — and a
+ *  handout, which is someone's audience too. The viewer origin serves nothing
+ *  else, so it never records at all. */
 function SessionRecording() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!onViewerOrigin && !/^\/s\/[^/]+\/?$/.test(pathname)) startRecording();
+    if (!onViewerOrigin && !/^\/(s|h)\/[^/]+\/?$/.test(pathname)) startRecording();
   }, [pathname]);
   return null;
 }
@@ -55,6 +58,8 @@ export default function App() {
                 <Route path="/s/:id" element={<Presentation />} />
                 <Route path="/s/:id/share" element={<Share />} />
                 <Route path="/check" element={<CheckerPage />} />
+                <Route path="/h/:id" element={<Handout />} />
+                <Route path="/h/:id/open" element={<HandoutImport />} />
                 {/* Anything else is a stale or mistyped URL — send it home rather
                     than render a blank page. Last so it can only ever match what
                     the routes above didn't, and harmless to the paths the server

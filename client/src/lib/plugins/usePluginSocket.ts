@@ -14,7 +14,7 @@ import { loadPlugin } from "./resolve";
 import { askAudience, collectsAudience, runsOnViewers, seedParts, sharedAudienceLink, sharedHistoryLink } from "./sharedLinks";
 
 /** A plugin viewers run: its id, where to load it, and what it must hash to. */
-interface PublishedPlugin {
+export interface PublishedPlugin {
   /** The id its source gives it; a viewer checks what it loads has the same. */
   id: string;
   manifest: Pick<PluginManifest, "name" | "displayName" | "version" | "author" | "description" | "surfaces" | "permissions">;
@@ -42,6 +42,27 @@ interface LoadFailure {
   hash: string;
   reason: string;
   sender: string;
+}
+
+/** What viewers are told of the plugins running here that have a viewer
+ *  side: a session's (plugins_publish) and a handout's snapshot. */
+export function publishedPlugins(plugins: LoadedPlugin[]): PublishedPlugin[] {
+  return plugins
+    .filter((p) => runsOnViewers(p.manifest))
+    .map(({ id, manifest, url, hash }) => ({
+      id,
+      manifest: {
+        name: manifest.name,
+        displayName: manifest.displayName,
+        version: manifest.version,
+        author: manifest.author,
+        description: manifest.description,
+        surfaces: manifest.surfaces,
+        permissions: manifest.permissions,
+      },
+      url,
+      hash,
+    }));
 }
 
 /** Why a viewer couldn't load a plugin, in a line the presenter can act on. */
@@ -146,22 +167,7 @@ export function usePluginSocket({
     // Only where to find each plugin: viewers load it themselves (cached like
     // any web page), never through the server.
     const publish = () => {
-      const plugins = pluginsRef.current
-        .filter((p) => runsOnViewers(p.manifest))
-        .map(({ id, manifest, url, hash }): PublishedPlugin => ({
-          id,
-          manifest: {
-            name: manifest.name,
-            displayName: manifest.displayName,
-            version: manifest.version,
-            author: manifest.author,
-            description: manifest.description,
-            surfaces: manifest.surfaces,
-            permissions: manifest.permissions,
-          },
-          url,
-          hash,
-        }));
+      const plugins = publishedPlugins(pluginsRef.current);
       socket.emit("plugins_publish", { plugins });
       if (isPresenter) void seedAudience();
     };

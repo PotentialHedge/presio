@@ -150,13 +150,16 @@ interface Presio {
   readonly panel: string | null;
   readonly role: "presenter" | "audience";
   readonly theme: "light" | "dark";
-  readonly session: { id: string; local: boolean; joinUrl: string | null };
+  /** solo: no presenter — this device pages through the deck on its own (a
+   *  handout link). Audience surfaces then run by themselves rather than
+   *  waiting on a presenter's messages; next / previous steps are theirs. */
+  readonly session: { id: string; local: boolean; joinUrl: string | null; solo?: boolean };
   onContextChange(cb: (presio: Presio) => void): Unsubscribe;
   readonly slide: {
     readonly current: number;
     readonly total: number;
     onChange(cb: (slide: { current: number; total: number }) => void): Unsubscribe;
-    /** Presenter ("steps"): claim the deck's next and / or previous for steps
+    /** Presenter, or a solo device ("steps"): claim the deck's next and / or previous for steps
      *  of the plugin's own on the current slide (an animation's keyframes).
      *  While claimed they call onStep instead of changing the slide. A slide
      *  change drops the claim: claim again for the new slide. */
