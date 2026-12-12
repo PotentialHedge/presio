@@ -1,0 +1,57 @@
+name: VS Code extension
+
+# Publishes Presio Preview (vscode/) to the VS Code Marketplace for every
+# release. release-please bumps vscode/package.json with the app, so the
+# extension's version is the release's; the `vX.Y.Z` tag it pushes triggers
+# this. workflow_dispatch republishes a tag by hand (pick it as the ref);
+# --skip-duplicate makes that a no-op when the version is already up.
+#
+# VSCE_PAT: an Azure DevOps PAT (dev.azure.com/benedict-armstrong) with the
+# Marketplace → Manage scope and "All accessible organizations", for the
+# `presio` publisher. It expires; renew it there and update the secret.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-extension
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            vscode/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: vscode
+      - name: Version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: vscode
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::vscode/package.json is $version but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+      # vsce runs `vscode:prepublish` (the full build) before packaging.
+      - run: npm run package -- --out presio-preview.vsix
+        working-directory: vscode
+      - name: Publish
+        working-directory: vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx vsce publish --packagePath presio-preview.vsix --skip-duplicate
