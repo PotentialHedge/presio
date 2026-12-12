@@ -1,10 +1,11 @@
 name: Release
 
 # Maintains a standing "chore(main): release X.Y.Z" pull request from the
-# conventional-commit messages on main. Merging it bumps the version in all
-# three package.json files, writes CHANGELOG.md, and pushes the `vX.Y.Z` tag —
-# which is what `publish-local-image.yml` builds `:latest`, `:X`, `:X.Y` and
-# `:X.Y.Z` from. Releasing is therefore one merge.
+# conventional-commit messages on main. Merging it bumps the version in the
+# client, server and vscode package.json files, writes CHANGELOG.md, and pushes
+# the `vX.Y.Z` tag — which is what `publish-local-image.yml` builds `:latest`,
+# `:X`, `:X.Y` and `:X.Y.Z` from, and what `vscode-extension.yml` publishes the
+# VS Code extension from. Releasing is therefore one merge.
 #
 # RELEASE_PLEASE_TOKEN must be a fine-grained PAT with contents:write and
 # pull-requests:write on this repository. The default GITHUB_TOKEN cannot be
