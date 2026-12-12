@@ -9,8 +9,9 @@
 //   POST   /api/handouts/:id/pdf   — replace its deck, same link (owner)
 //   DELETE /api/handouts/:id       — take it down (owner)
 //
-// Owner: the token handed back on create (x-handout-token), or in hosted mode
-// the signed-in account that created it.
+// Creating one needs a signed-in account (so local mode, which has none,
+// has no handouts). Changing or deleting it: the token handed back on create
+// (x-handout-token), or the signed-in account that created it.
 
 import type express from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -131,7 +132,7 @@ async function loadOwned(supabase: SupabaseClient, req: express.Request, res: ex
     res.status(404).json({ error: "Handout not found or expired" });
     return null;
   }
-  const userId = isLocalMode ? null : await resolveOptionalUserId(supabase, req);
+  const userId = await resolveOptionalUserId(supabase, req);
   const token = req.get("x-handout-token") || "";
   if (!safeEqual(token, row.owner_token) && !(userId && row.user_id === userId)) {
     res.status(403).json({ error: "Not authorized" });
@@ -144,28 +145,30 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
   const bucket = () => supabase.storage.from("presentations");
 
   app.post("/api/handouts", uploadField("pdf"), async (req, res) => {
-    // Hosted mode stores the deck on the shared service, so it's tied to an
-    // account and capped. Local mode has no accounts: the token is the owner.
-    let userId: string | null = null;
-    if (!isLocalMode) {
-      const user = await requireUser(supabase, req);
-      if (!user) {
-        res.status(401).json({ error: "Sign in to create a handout link" });
-        return;
-      }
-      userId = user.id;
-      const live = await liveCount(supabase, userId);
-      if (live === null) {
-        res.status(500).json({ error: "Failed to check handout limit" });
-        return;
-      }
-      if (live >= MAX_HANDOUTS) {
-        res.status(403).json({
-          error: `You can have at most ${MAX_HANDOUTS} handout links at once. Delete one before creating another.`,
-          code: "cap_reached",
-        });
-        return;
-      }
+    // A handout is an account's: it stores the deck on the server for
+    // anyone with the link, so it needs a signed-in owner, and each account
+    // has a cap. Local mode has no accounts, so no handouts either.
+    if (isLocalMode) {
+      res.status(403).json({ error: "Handout links need accounts, which this Presio doesn't have", code: "accounts_required" });
+      return;
+    }
+    const user = await requireUser(supabase, req);
+    if (!user) {
+      res.status(401).json({ error: "Sign in to create a handout link" });
+      return;
+    }
+    const userId = user.id;
+    const live = await liveCount(supabase, userId);
+    if (live === null) {
+      res.status(500).json({ error: "Failed to check handout limit" });
+      return;
+    }
+    if (live >= MAX_HANDOUTS) {
+      res.status(403).json({
+        error: `You can have at most ${MAX_HANDOUTS} handout links at once. Delete one before creating another.`,
+        code: "cap_reached",
+      });
+      return;
     }
 
     const file = req.file;

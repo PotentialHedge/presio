@@ -1,9 +1,10 @@
 // Handouts: a deck shared by a short link (/h/<id>) that anyone opens to page
-// through on their own — no presenter, no live session. The presenter's
-// browser uploads a copy of the deck with a snapshot of the plugins its
-// viewers would run (server/routes/handouts.ts); this browser remembers the
-// handout it made of each deck, so the share dialog can show, update or
-// delete it.
+// through on their own — no presenter, no live session. A signed-in
+// presenter's browser uploads a copy of the deck with a snapshot of the
+// plugins its viewers would run (server/routes/handouts.ts); this browser
+// remembers the handout it made of each deck, so the share dialog can show,
+// update or delete it. An upload carries on with the dialog closed: its
+// progress is kept here, per deck, not in the dialog.
 
 import { authEnabled } from "@/lib/authMode";
 import { supabase } from "@/lib/supabaseClient";
@@ -35,6 +36,26 @@ export interface HandoutRecord {
   id: string;
   ownerToken: string;
   expiresAt: string;
+  /** What it was made from (handoutFingerprint), to tell whether the deck
+   *  has changed since. Absent: unknown. */
+  fingerprint?: string;
+}
+
+/** Whether handout links exist in this build: they need accounts. */
+export const handoutsAvailable = authEnabled;
+
+/**
+ * What a handout of this deck would be made from: the PDF's bytes and the
+ * plugins it would run. Null where it can't be told (no crypto.subtle).
+ */
+export async function handoutFingerprint(bytes: Uint8Array, plugins: HandoutPlugins): Promise<string | null> {
+  try {
+    const pdf = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
+    const hex = [...new Uint8Array(pdf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex}:${JSON.stringify(plugins)}`;
+  } catch {
+    return null;
+  }
 }
 
 /** Where a handout opens: the viewer origin when the deployment has one
@@ -89,11 +110,12 @@ function form(bytes: Uint8Array, filename: string, plugins: HandoutPlugins): For
 
 /** Make a handout of this deck, or (when this browser has one for it) put
  *  this version of the deck behind the same link. */
-export async function publishHandout(
+async function upload(
   deckId: string,
   deck: { bytes: Uint8Array; filename: string },
   plugins: HandoutPlugins,
 ): Promise<HandoutRecord> {
+  const fingerprint = (await handoutFingerprint(deck.bytes, plugins)) ?? undefined;
   const existing = handoutRecord(deckId);
   if (existing) {
     const res = await fetch(`/api/handouts/${existing.id}/pdf`, {
@@ -105,7 +127,7 @@ export async function publishHandout(
     if (res.status !== 404) {
       if (!res.ok) throw await failure(res, "Couldn't update the handout");
       const { expiresAt } = await res.json();
-      const record = { ...existing, expiresAt };
+      const record = { ...existing, expiresAt, fingerprint };
       lsSet(handoutKey(deckId), record);
       return record;
     }
@@ -118,12 +140,12 @@ export async function publishHandout(
   });
   if (!res.ok) throw await failure(res, "Couldn't create the handout");
   const { id, ownerToken, expiresAt } = await res.json();
-  const record: HandoutRecord = { id, ownerToken, expiresAt };
+  const record: HandoutRecord = { id, ownerToken, expiresAt, fingerprint };
   lsSet(handoutKey(deckId), record);
   return record;
 }
 
-export async function deleteHandout(deckId: string): Promise<void> {
+async function remove(deckId: string): Promise<void> {
   const existing = handoutRecord(deckId);
   if (!existing) return;
   const res = await fetch(`/api/handouts/${existing.id}`, { method: "DELETE", headers: await authHeaders(existing.ownerToken) });
@@ -135,4 +157,60 @@ export async function fetchHandout(id: string): Promise<HandoutInfo> {
   const res = await fetch(`/api/handouts/${encodeURIComponent(id)}`);
   if (!res.ok) throw await failure(res, "Couldn't open this handout");
   return res.json();
+}
+
+// --- Per-deck state, outliving the dialog ---
+
+export interface HandoutState {
+  record: HandoutRecord | null;
+  /** An upload or delete running now. */
+  busy: "publish" | "delete" | null;
+  error: string;
+  /** The last upload replaced an existing handout. */
+  updated: boolean;
+}
+
+const states = new Map<string, HandoutState>();
+const listeners = new Set<() => void>();
+
+export function handoutState(deckId: string): HandoutState {
+  let s = states.get(deckId);
+  if (!s) {
+    s = { record: handoutRecord(deckId), busy: null, error: "", updated: false };
+    states.set(deckId, s);
+  }
+  return s;
+}
+
+function setState(deckId: string, patch: Partial<HandoutState>) {
+  states.set(deckId, { ...handoutState(deckId), ...patch });
+  for (const l of listeners) l();
+}
+
+export function subscribeHandouts(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Make or update this deck's handout; runs on with the dialog closed. */
+export async function publishHandout(deckId: string, deck: { bytes: Uint8Array; filename: string }, plugins: HandoutPlugins) {
+  if (handoutState(deckId).busy) return;
+  const had = !!handoutState(deckId).record;
+  setState(deckId, { busy: "publish", error: "", updated: false });
+  try {
+    setState(deckId, { record: await upload(deckId, deck, plugins), busy: null, updated: had });
+  } catch (e) {
+    setState(deckId, { busy: null, error: e instanceof Error ? e.message : "Couldn't create the handout" });
+  }
+}
+
+export async function deleteHandout(deckId: string) {
+  if (handoutState(deckId).busy) return;
+  setState(deckId, { busy: "delete", error: "", updated: false });
+  try {
+    await remove(deckId);
+    setState(deckId, { record: null, busy: null });
+  } catch (e) {
+    setState(deckId, { busy: null, error: e instanceof Error ? e.message : "Couldn't delete the handout" });
+  }
 }

@@ -81,7 +81,7 @@ If you are a chat assistant with no shell/HTTP tools and Presio is not among you
 
 ## Share a deck to read alone (handout)
 
-`POST /api/handouts` (multipart `pdf`) returns `{ id, ownerToken }`: `BASE/h/<id>` opens the deck for anyone to page through on their own (no presenter), with Download PDF and Open in Presio. Kept 30 days. Hosted requires a login JWT; local mode needs none. Details: `BASE/api.md`.
+`POST /api/handouts` (multipart `pdf`) returns `{ id, ownerToken }`: `BASE/h/<id>` opens the deck for anyone to page through on their own (no presenter), with Download PDF and Open in Presio. Kept 30 days. Requires the user's login JWT (not available in local mode). Details: `BASE/api.md`.
 
 ## Build a plugin
 

@@ -161,7 +161,7 @@ export function buildOpenApi(base: string) {
         post: {
           summary: "Create a handout: a short link anyone opens to page through the deck alone (BASE/h/<id>)",
           operationId: "createHandout",
-          description: "Hosted: requires Authorization: Bearer <login JWT> (at most 10 live per account). Local mode: no auth. Kept 30 days.",
+          description: "Requires Authorization: Bearer <login JWT> (at most 10 live per account); not available in local mode. Kept 30 days.",
           requestBody: {
             required: true,
             content: {
@@ -195,8 +195,8 @@ export function buildOpenApi(base: string) {
                 },
               },
             },
-            "401": { description: "Hosted mode: not signed in" },
-            "403": { description: "Too many live handouts" },
+            "401": { description: "Not signed in" },
+            "403": { description: "Too many live handouts, or local mode (no accounts)" },
           },
         },
       },
