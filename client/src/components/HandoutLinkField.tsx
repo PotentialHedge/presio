@@ -103,7 +103,7 @@ export function HandoutLinkField({
           </p>
           {!loggedIn ? (
             <Button size="sm" variant="outline" onClick={onLogin}>
-              Sign in to create a handout link
+              Log in to create a handout link
             </Button>
           ) : (
             <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void publish()} data-testid="handout-create">
