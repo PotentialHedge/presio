@@ -48,6 +48,9 @@ export interface Placement {
   /** HTML animations: the moment (s) its poster shows; by default its end
    *  when it has a length, else two seconds in. */
   posterAt?: number;
+  /** Video files and HTML animations: moments (s, ascending, after the
+   *  start) the presenter's next / previous step to, holding at each. */
+  keyframes: number[];
 }
 
 /** Placements by slide; no entry = no media. */
@@ -79,6 +82,7 @@ interface Sidecar {
   interactive?: boolean;
   duration?: number;
   poster_at?: number;
+  keyframes?: unknown;
 }
 
 const SIDECAR_RE = /^media-slide-\d+-.+\.json$/;
@@ -184,6 +188,7 @@ export async function readPlacements(): Promise<Placements> {
       interactive: m.interactive !== false,
       aspect: m.w_pt / m.h_pt,
       posterAt: typeof m.poster_at === "number" && m.poster_at >= 0 ? m.poster_at : undefined,
+      keyframes: kind === "html" || ((kind === "file" || kind === "url") && typeof m.mime === "string" && m.mime.startsWith("video/")) ? parseKeyframes(m.keyframes) : [],
     };
     if (![placement.x, placement.y, placement.w, placement.h].every(Number.isFinite) || placement.w <= 0 || placement.h <= 0) continue;
     const list = out.get(m.slide) ?? [];
@@ -191,6 +196,14 @@ export async function readPlacements(): Promise<Placements> {
     out.set(m.slide, list);
   }
   return out;
+}
+
+/** Keyframes as given: numbers of seconds after the start, sorted, without
+ *  repeats (ones closer than a tenth of a second count once). */
+function parseKeyframes(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const times = value.filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0.05).sort((a, b) => a - b);
+  return times.filter((t, i) => i === 0 || t - times[i - 1] >= 0.1).slice(0, 100);
 }
 
 const TEXT_EXT = /\.(html?|m?js|css|json|svg|txt|csv|xml|glsl|frag|vert)$/i;

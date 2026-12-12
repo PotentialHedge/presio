@@ -118,7 +118,8 @@ interface PresioAudienceChange {
 /** What a host can do (presio.supports()); see shared/plugin/protocol.ts. */
 type PresioCapability =
   | "slide" | "context" | "settings" | "storage" | "messages" | "commands" | "deck" | "layers"
-  | "history" | "blobs" | "clock" | "ui" | "panels" | "audience" | "status" | "viewerSheet" | "palette" | "viewers";
+  | "history" | "blobs" | "clock" | "ui" | "panels" | "audience" | "status" | "viewerSheet" | "palette" | "viewers"
+  | "steps";
 
 /** Why a call failed: an Error with one of these as `code`. */
 type PresioErrorCode = "MethodNotFound" | "PermissionDenied" | "InvalidParams" | "Unavailable" | "Internal";
@@ -155,6 +156,12 @@ interface Presio {
     readonly current: number;
     readonly total: number;
     onChange(cb: (slide: { current: number; total: number }) => void): Unsubscribe;
+    /** Presenter ("steps"): claim the deck's next and / or previous for steps
+     *  of the plugin's own on the current slide (an animation's keyframes).
+     *  While claimed they call onStep instead of changing the slide. A slide
+     *  change drops the claim: claim again for the new slide. */
+    setSteps(steps: { next?: boolean; prev?: boolean }): void;
+    onStep(cb: (direction: "next" | "prev") => void): Unsubscribe;
   };
   readonly messages: {
     /** retain: true for the session, "deck" until the deck is replaced; a

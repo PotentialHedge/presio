@@ -55,6 +55,9 @@ export interface ControllerCommandState {
 
 export interface ControllerCommandActions {
   goTo(slide: number): void;
+  /** Next / previous: a plugin's step on the slide (presio.slide.setSteps), else the slide. */
+  next(): void;
+  prev(): void;
   toggleBlank(): void;
   syncAll(): void;
   share(): void;
@@ -81,8 +84,8 @@ export function useControllerCommands(s: ControllerCommandState, a: ControllerCo
   const presenting = "Presenting";
   const settings = "Settings";
   const commands: AppCommand[] = [
-    { id: "nextSlide", title: "Next slide", category: nav, icon: ArrowRight, shortcut: key("nextSlide"), exposed: true, run: () => a.goTo(clamp(s.currentSlide + 1)) },
-    { id: "prevSlide", title: "Previous slide", category: nav, icon: ArrowLeft, shortcut: key("prevSlide"), keywords: "back", exposed: true, run: () => a.goTo(clamp(s.currentSlide - 1)) },
+    { id: "nextSlide", title: "Next slide", category: nav, icon: ArrowRight, shortcut: key("nextSlide"), exposed: true, run: () => a.next() },
+    { id: "prevSlide", title: "Previous slide", category: nav, icon: ArrowLeft, shortcut: key("prevSlide"), keywords: "back", exposed: true, run: () => a.prev() },
     { id: "firstSlide", title: "First slide", category: nav, icon: ChevronFirst, shortcut: key("firstSlide"), keywords: "start beginning", exposed: true, run: () => a.goTo(1) },
     { id: "lastSlide", title: "Last slide", category: nav, icon: ChevronLast, shortcut: key("lastSlide"), keywords: "end", exposed: true, run: () => a.goTo(s.totalSlides) },
     ...(s.sections.length

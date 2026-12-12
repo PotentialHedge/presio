@@ -31,14 +31,23 @@ interface Ui {
 export type PageState = unknown;
 
 type FromFrame =
-  | { type: "ready"; restored: boolean }
+  | { type: "ready"; restored: boolean; keyframes?: unknown }
+  | { type: "keyframes"; times: unknown }
   | { type: "status"; t: number; playing: boolean; duration: number | null }
+  | { type: "held"; t: number }
   | { type: "acted"; action: Action }
   | { type: "seek"; t: number }
   | { type: "key"; key: string }
   | { type: "syncViewers"; state?: PageState }
   | { type: "state"; state: PageState }
   | { type: "reload" };
+
+/** Keyframes from the page: untrusted, so numbers only, ascending, apart. */
+function cleanKeyframes(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const times = value.filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0.05).sort((a, b) => a - b);
+  return times.filter((t, i) => i === 0 || t - times[i - 1] >= 0.1).slice(0, 100);
+}
 
 export class HtmlPlayer implements Player {
   readonly element = box("html");
@@ -52,6 +61,11 @@ export class HtmlPlayer implements Player {
   private rate = 1;
   // The frame's last report, and when it came (performance.now()).
   private st = { t: 0, playing: false, at: 0 };
+  private length: number | null = null;
+  // The keyframe the frame stops at (html-runtime.js "hold").
+  private holdT: number | null = null;
+  /** The keyframes the page declares (presio.keyframes, or its meta tag). */
+  keyframes: number[] = [];
   // What was asked of it before the frame was ready.
   private wantPlaying: boolean | null = null;
   private wantSeek: number | null = null;
@@ -95,6 +109,7 @@ export class HtmlPlayer implements Player {
     switch (m.type) {
       case "ready":
         this.ready = true;
+        this.keyframes = cleanKeyframes(m.keyframes);
         this.send({ cmd: "ui", ...this.ui });
         this.send({ cmd: "mute", muted: this.muted });
         if (this.rate !== 1) this.send({ cmd: "rate", rate: this.rate });
@@ -102,8 +117,11 @@ export class HtmlPlayer implements Player {
         // was asked of it so far.
         if (!m.restored) {
           if (this.wantSeek !== null) this.send({ cmd: "seek", t: this.wantSeek });
+          if (this.holdT !== null) this.send({ cmd: "hold", t: this.holdT });
           if (this.wantPlaying !== null) this.send({ cmd: this.wantPlaying ? "play" : "pause" });
           this.wantSeek = null;
+        } else if (this.holdT !== null) {
+          this.send({ cmd: "hold", t: this.holdT });
         }
         if (this.pendingSync) this.follow(this.pendingSync);
         this.pendingSync = null;
@@ -117,10 +135,20 @@ export class HtmlPlayer implements Player {
       case "status": {
         const changed = m.playing !== this.st.playing;
         this.st = { t: m.t, playing: m.playing, at: performance.now() };
+        this.length = typeof m.duration === "number" && m.duration > 0 ? m.duration : null;
         if (this.presenter) this.hooks.sample?.(m.t, m.playing);
         if (changed) this.hooks.changed();
         break;
       }
+      case "keyframes":
+        this.keyframes = cleanKeyframes(m.times);
+        this.hooks.changed();
+        break;
+      case "held":
+        // It stopped at its keyframe: for viewers, as if the presenter paused.
+        this.holdT = null;
+        if (this.presenter) this.hooks.acted?.("pause");
+        break;
       case "acted":
         if (this.presenter && (m.action === "play" || m.action === "pause" || m.action === "reset")) {
           this.releaseKeyboard();
@@ -176,6 +204,33 @@ export class HtmlPlayer implements Player {
     this.setPlaying(true);
   }
 
+  time() {
+    return this.localTime();
+  }
+
+  duration() {
+    return this.length;
+  }
+
+  seek(t: number) {
+    t = Math.max(0, t);
+    if (!this.ready) {
+      this.wantSeek = t;
+      return;
+    }
+    this.send({ cmd: "seek", t });
+    this.st = { t, playing: this.st.playing, at: performance.now() };
+  }
+
+  get holdAt() {
+    return this.holdT;
+  }
+
+  hold(t: number | null) {
+    this.holdT = t;
+    if (this.ready) this.send({ cmd: "hold", t });
+  }
+
   /** Where the frame is now, from its last report. */
   private localTime(): number {
     const { t, playing, at } = this.st;
@@ -187,6 +242,7 @@ export class HtmlPlayer implements Player {
   // a hard limit — seeking back reloads the page, so it's kept rare — or to
   // land on the presenter's frame while paused.
   follow(sync: TimeSync) {
+    if ((sync.until ?? null) !== this.holdT) this.hold(sync.until ?? null);
     if (!this.ready) {
       this.pendingSync = sync;
       return;

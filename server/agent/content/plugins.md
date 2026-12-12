@@ -330,6 +330,9 @@ presio.session          // { id, local, joinUrl } — joinUrl is null for a loca
 presio.slide.current    // 1-based slide on this device
 presio.slide.total
 presio.slide.onChange(({ current, total }) => {})  // → unsubscribe()
+presio.slide.setSteps({ next, prev })      // presenter ("steps"): claim next / previous for the plugin's own
+                                           // steps on this slide; dropped on a slide change
+presio.slide.onStep(direction => {})       // "next" | "prev", pressed while claimed: a step, not a slide
 presio.onContextChange(presio => {})       // session/role/theme or shortcuts changed
 
 presio.messages.send(type, payload, { retain, volatile })  // message the plugin's other instances

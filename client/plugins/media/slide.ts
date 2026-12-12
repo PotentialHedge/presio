@@ -2,6 +2,16 @@
 // viewer. The presenter's copy carries the controls, drawn on each item, and
 // is the one every screen follows. Viewers show no controls, except on an
 // HTML animation the presenter lets them run themselves.
+//
+// The slides either side are built ahead, hidden, so an animation or video
+// is already showing its first frame when its slide comes up rather than
+// the PDF's placeholder while it loads.
+//
+// Keyframes (a video's or an animation's): the presenter's next / previous
+// step through them before moving on to another slide. Next plays on to the
+// next keyframe and stops there (pressed while it plays, it skips straight
+// there); after the last, it plays out, and the next press is the next slide.
+// Previous goes back to the keyframe before, paused.
 
 import { createPlayer, type Player } from "./players";
 import { isEmbed, isHtml, isPlayable, isVideo, readPlacements, release, type Placement, type Placements } from "./placements";
@@ -31,7 +41,29 @@ interface Item {
   controls: HTMLElement | null;
   /** The last command applied, by seq. */
   applied: number;
+  /** Played on past its last keyframe: next is the next slide now. */
+  done: boolean;
+  /** The keyframes last seen, to notice a page declaring its own. */
+  seen: string;
+  layer: Layer;
 }
+
+/** One slide's items, in a box of their own: shown, or built ahead and hidden. */
+interface Layer {
+  slide: number;
+  el: HTMLElement;
+  items: Item[];
+}
+
+// How close (s) counts as at a keyframe; and how far past one previous
+// still goes back to it rather than to the one before.
+const AT = 0.05;
+const BACK = 0.3;
+
+/** Built ahead, hidden: what loads with no visible flash to speak of. A GIF
+ *  animates by itself (it would be part-way through when shown), and an
+ *  embed is someone else's player. */
+const preloadable = (p: Placement) => isHtml(p) || isVideo(p);
 
 const AUDIO_CHOICES: { label: string; muted: boolean; target?: AudioTarget }[] = [
   { label: "Muted", muted: true },
@@ -55,7 +87,10 @@ export function runSlide() {
   const root = document.getElementById("root")!;
   let placements: Placements = new Map();
   let slide = presio.slide.current;
+  // The shown slide's items, and the slides either side, built ahead.
+  let layer: Layer | null = null;
   let items: Item[] = [];
+  const ahead = new Map<number, Layer>();
   let state: MediaState | null = null;
   let audio: AudioState = DEFAULT_AUDIO;
   let modes: Modes = {};
@@ -69,67 +104,144 @@ export function runSlide() {
   /** An HTML animation viewers run themselves, not following the presenter. */
   const independent = (p: Placement) => isHtml(p) && (modes[p.id] ?? p.sync === "independent");
 
+  /** On the slide showing now (not built ahead, not gone). */
+  const shown = (item: Item) => item.layer === layer && items.includes(item);
+
   // --- Players ---
 
-  const build = () => {
-    for (const item of items) item.player.destroy();
-    root.replaceChildren();
-    menuFor = null;
-    if (presenter) pages = { slide, states: {} };
-    items = (placements.get(slide) ?? []).map((p) => {
-      const el = document.createElement("div");
-      el.className = "item";
-      Object.assign(el.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
-      const item: Item = { p, el, player: null!, poster: null, controls: null, applied: 0 };
-      item.player = createPlayer(p, presenter, {
-        sample: presenter
-          ? (t, playing) => presio.messages.send("time", { slide: p.slide, id: p.id, t, playing, sampledAt: presio.clock.now() })
-          : undefined,
-        changed: () => update(item),
-        // The video's own controls: what they do is the presenter's command.
-        acted: presenter ? (action) => act(p, action) : undefined,
-        // The presenter's "Sync": every viewer running it themselves jumps
-        // to this moment (and carries on from there on their own).
-        syncViewers: presenter
-          ? (t, playing, page) => presio.messages.send("jump", { slide: p.slide, id: p.id, t, playing, sampledAt: presio.clock.now(), state: page })
-          : undefined,
-        // What the presenter changed on an animation: viewers following it
-        // take it on, and later ones start from it.
-        state: presenter ? (page) => sharePage(p, page) : undefined,
-        mutedHere: presenter ? (muted) => setAudio(nativeMute(muted)) : undefined,
-        key: (key) => {
-          const command = NAV_COMMANDS[key];
-          if (command) void presio.commands.execute(command).catch(() => {});
-        },
-      });
-      item.player.setIndependent?.(independent(p));
-      if (!presenter && pages?.slide === slide && p.id in pages.states) item.player.setState?.(pages.states[p.id]);
-      // A spinner until the player has something to show (shown after a
-      // moment, so a quick load doesn't flash it).
-      const spinner = document.createElement("div");
-      spinner.className = "loading";
-      spinner.setAttribute("role", "progressbar");
-      spinner.setAttribute("aria-label", "Loading");
-      el.append(spinner);
-      // The poster shows until the player has something to show. An
-      // animation's poster takes about as long as the animation itself, so
-      // it gets the PDF's placeholder and the spinner instead.
-      if (!isHtml(p)) void poster(p).then((url) => {
-        if (!url || item.player.ready || !items.includes(item)) return;
-        const img = document.createElement("img");
-        img.className = "poster";
-        img.alt = "";
-        img.src = url;
-        item.poster = img;
-        el.prepend(img);
-      });
-      el.append(item.player.element);
-      root.append(el);
-      return item;
+  const createItem = (p: Placement, into: Layer): Item => {
+    const el = document.createElement("div");
+    el.className = "item";
+    Object.assign(el.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
+    const item: Item = { p, el, player: null!, poster: null, controls: null, applied: 0, done: false, seen: "", layer: into };
+    // What a player reports counts once its slide shows.
+    item.player = createPlayer(p, presenter, {
+      sample: presenter
+        ? (t, playing) => {
+            if (!shown(item)) return;
+            const until = item.player.holdAt ?? undefined;
+            presio.messages.send("time", { slide: p.slide, id: p.id, t, playing, sampledAt: presio.clock.now(), until });
+          }
+        : undefined,
+      changed: () => update(item),
+      // The video's own controls: what they do is the presenter's command.
+      acted: presenter ? (action) => shown(item) && act(p, action) : undefined,
+      // The presenter's "Sync": every viewer running it themselves jumps
+      // to this moment (and carries on from there on their own).
+      syncViewers: presenter
+        ? (t, playing, page) => {
+            if (shown(item)) presio.messages.send("jump", { slide: p.slide, id: p.id, t, playing, sampledAt: presio.clock.now(), state: page });
+          }
+        : undefined,
+      // What the presenter changed on an animation: viewers following it
+      // take it on, and later ones start from it.
+      state: presenter ? (page) => shown(item) && sharePage(p, page) : undefined,
+      mutedHere: presenter ? (muted) => shown(item) && setAudio(nativeMute(muted)) : undefined,
+      key: (key) => {
+        const command = NAV_COMMANDS[key];
+        if (command && shown(item)) void presio.commands.execute(command).catch(() => {});
+      },
     });
+    item.player.setIndependent?.(independent(p));
+    item.player.setMuted(true);
+    // A spinner until the player has something to show (shown after a
+    // moment, so a quick load doesn't flash it).
+    const spinner = document.createElement("div");
+    spinner.className = "loading";
+    spinner.setAttribute("role", "progressbar");
+    spinner.setAttribute("aria-label", "Loading");
+    el.append(spinner);
+    // The poster shows until the player has something to show. An
+    // animation's poster takes about as long as the animation itself, so
+    // it gets the PDF's placeholder and the spinner instead.
+    if (!isHtml(p)) void poster(p).then((url) => {
+      if (!url || item.player.ready || !live(item)) return;
+      const img = document.createElement("img");
+      img.className = "poster";
+      img.alt = "";
+      img.src = url;
+      item.poster = img;
+      el.prepend(img);
+    });
+    el.append(item.player.element);
+    return item;
+  };
+
+  /** A slide's items in a box of their own; built ahead, only what loads
+   *  unseen, hidden until shown. */
+  const createLayer = (n: number, hidden: boolean): Layer => {
+    const el = document.createElement("div");
+    el.className = hidden ? "slide ahead" : "slide";
+    const l: Layer = { slide: n, el, items: [] };
+    l.items = (placements.get(n) ?? []).filter((p) => !hidden || preloadable(p)).map((p) => createItem(p, l));
+    for (const item of l.items) el.append(item.el);
+    root.append(el);
+    return l;
+  };
+
+  const destroyLayer = (l: Layer) => {
+    for (const item of l.items) item.player.destroy();
+    l.items = [];
+    l.el.remove();
+  };
+
+  /** Still around: shown, or built ahead. */
+  const live = (item: Item) => item.layer.items.includes(item) && (item.layer === layer || ahead.get(item.layer.slide) === item.layer);
+
+  /** Show the current slide: the one built ahead when there is one, with
+   *  whatever wasn't built ahead added in its place. */
+  const build = () => {
+    if (layer) destroyLayer(layer);
+    menuFor = null;
+    const built = ahead.get(slide);
+    ahead.delete(slide);
+    if (built) {
+      layer = built;
+      const list = placements.get(slide) ?? [];
+      const have = new Map(built.items.map((i) => [i.p, i]));
+      let after: HTMLElement | null = null;
+      const all: Item[] = [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        let item = have.get(list[i]);
+        if (!item) {
+          item = createItem(list[i], built);
+          built.el.insertBefore(item.el, after);
+        }
+        after = item.el;
+        all.unshift(item);
+      }
+      built.items = all;
+      built.el.classList.remove("ahead");
+    } else {
+      layer = createLayer(slide, false);
+    }
+    items = layer.items;
+    if (presenter) pages = { slide, states: {} };
+    for (const item of items) {
+      item.player.setIndependent?.(independent(item.p));
+      if (!presenter && pages?.slide === slide && item.p.id in pages.states) item.player.setState?.(pages.states[item.p.id]);
+    }
     applyState();
     applyAudio();
     for (const item of items) update(item);
+    buildAhead();
+    claimSteps();
+  };
+
+  /** The slides either side, built hidden; anything else built ahead goes. */
+  const buildAhead = () => {
+    const want = [slide + 1, slide - 1].filter((n) => (placements.get(n) ?? []).some(preloadable));
+    for (const [n, l] of ahead) {
+      if (want.includes(n)) continue;
+      destroyLayer(l);
+      ahead.delete(n);
+    }
+    for (const n of want) if (!ahead.has(n)) ahead.set(n, createLayer(n, true));
+  };
+
+  const dropAhead = () => {
+    for (const l of ahead.values()) destroyLayer(l);
+    ahead.clear();
   };
 
   /** Act on the presenter's latest command, once per command. Before there
@@ -147,10 +259,17 @@ export function runSlide() {
         if (start && item.p.autoplay && item.applied === 0 && (!current || current.id === null || isHtml(item.p))) {
           item.applied = -1;
           item.player.autostart();
+          if (keyframesOf(item).length) item.player.hold?.(keyframesOf(item)[0]);
         }
       } else if (forItem.seq !== item.applied) {
         item.applied = forItem.seq;
         item.player.command(forItem.action, forItem.seq);
+        // The presenter's plays stop at the next keyframe (viewers hear of
+        // it with the time); a restart starts the keyframes over.
+        if (presenter && keyframesOf(item).length) {
+          if (forItem.action === "reset") item.done = false;
+          if (forItem.action !== "pause") item.player.hold?.(item.done ? null : nextKeyframe(item));
+        }
       }
     }
     for (const item of items) update(item);
@@ -306,16 +425,110 @@ export function runSlide() {
   // --- Redraw one item, and what of the page this frame takes input on ---
 
   const update = (item: Item) => {
-    if (!items.includes(item)) return;
+    if (!live(item)) return;
     item.el.classList.toggle("ready", item.player.ready);
     if (item.player.ready) item.el.querySelector(":scope > .loading")?.remove();
     if (item.player.ready && item.poster) {
       item.poster.remove();
       item.poster = null;
     }
+    // A page's own keyframes arrive once it loads, after it may have been
+    // told to play: it stops at the next one all the same.
+    const seen = keyframesOf(item).join();
+    if (seen !== item.seen) {
+      item.seen = seen;
+      if (seen && !item.done && item.player.holdAt == null) item.player.hold?.(nextKeyframe(item));
+    }
+    if (!shown(item)) return;
     if (presenter) renderControls(item);
     scheduleInteractive();
+    claimSteps();
   };
+
+  // --- Keyframes: the presenter's next / previous ---
+
+  /** Its keyframes: the deck's, else the ones an HTML page declares itself. */
+  const keyframesOf = (item: Item): number[] =>
+    item.p.keyframes.length ? item.p.keyframes : (item.player.keyframes ?? []);
+
+  /** The first keyframe still ahead of it. */
+  const nextKeyframe = (item: Item): number | null => {
+    const t = item.player.time?.() ?? 0;
+    return keyframesOf(item).find((k) => k > t + AT) ?? null;
+  };
+
+  /** The item next / previous step: the one last used, else the first with keyframes. */
+  const stepItem = (): Item | undefined => {
+    const keyed = items.filter((i) => keyframesOf(i).length && i.player.ready && i.player.time);
+    return (state?.slide === slide && keyed.find((i) => i.p.id === state!.id)) || keyed[0];
+  };
+
+  /** What next does on it, or null when next is the next slide. */
+  const nextStep = (item: Item): (() => void) | null => {
+    const { p, player } = item;
+    if (item.done) return null;
+    const t = player.time!();
+    const k = nextKeyframe(item);
+    if (k !== null) {
+      // Playing: skip there. Paused: play there.
+      if (player.playing) {
+        return () => {
+          player.hold?.(null);
+          act(p, "pause");
+          player.seek?.(k);
+        };
+      }
+      return () => act(p, "play");
+    }
+    // Stopped at the last keyframe, before the end: play the rest.
+    const at = keyframesOf(item).some((k) => Math.abs(k - t) <= AT);
+    const length = player.duration?.() ?? null;
+    if (!player.playing && at && (length === null || t < length - AT)) {
+      return () => {
+        item.done = true;
+        act(p, "play");
+      };
+    }
+    return null;
+  };
+
+  /** What previous does on it: back to the keyframe (or start) before. */
+  const prevStep = (item: Item): (() => void) | null => {
+    const { p, player } = item;
+    const t = player.time!();
+    const to = [0, ...keyframesOf(item)].filter((k) => k < t - BACK).pop();
+    if (to === undefined) return null;
+    return () => {
+      item.done = false;
+      player.hold?.(null);
+      act(p, "pause");
+      player.seek?.(to);
+    };
+  };
+
+  // Claimed while there's a step to take, so the deck's next / previous
+  // come here; checked as the media plays.
+  const claimSteps = () => {
+    if (!presenter || !presio.supports("steps")) return;
+    const item = stepItem();
+    presio.slide.setSteps({ next: !!item && !!nextStep(item), prev: !!item && !!prevStep(item) });
+  };
+  if (presenter) window.setInterval(claimSteps, 200);
+
+  if (presenter && presio.supports("steps")) {
+    presio.slide.onStep((direction) => {
+      const item = stepItem();
+      const step = item && (direction === "next" ? nextStep(item) : prevStep(item));
+      if (step) {
+        step();
+        claimSteps();
+        return;
+      }
+      // Claimed a moment ago, nothing to step to now: the slide moves.
+      presio.slide.setSteps({});
+      void presio.commands.execute(direction === "next" ? "presio.nextSlide" : "presio.prevSlide").catch(() => {});
+    });
+  }
 
   let interactiveKey = "";
   let interactiveQueued = false;
@@ -395,6 +608,7 @@ export function runSlide() {
     }
     const prev = placements;
     placements = next;
+    dropAhead();
     build();
     release(prev);
   };

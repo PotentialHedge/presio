@@ -13,6 +13,8 @@ export function useControllerKeys({
   totalSlides,
   sections,
   onGoTo,
+  onNext,
+  onPrev,
   onBlankToggle,
   togglePalette,
   jump: { pendingJump, armJump, commitJump, cancelJump },
@@ -25,6 +27,9 @@ export function useControllerKeys({
   /** Where the deck's sections start (Deck.sections). */
   sections: readonly number[];
   onGoTo: (slide: number) => void;
+  /** Next / previous: a plugin's step on the slide, else the slide. */
+  onNext: () => void;
+  onPrev: () => void;
   onBlankToggle: () => void;
   togglePalette: () => void;
   jump: SlideJump;
@@ -72,10 +77,10 @@ export function useControllerKeys({
         if (to !== null) onGoTo(to);
       } else if (matchesBinding(e, keymap.nextSlide)) {
         e.preventDefault();
-        onGoTo(currentSlide + 1);
+        onNext();
       } else if (matchesBinding(e, keymap.prevSlide)) {
         e.preventDefault();
-        onGoTo(currentSlide - 1);
+        onPrev();
       } else if (matchesBinding(e, keymap.toggleBlank)) {
         onBlankToggle();
       } else if (!e.repeat) {
@@ -93,5 +98,5 @@ export function useControllerKeys({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [currentSlide, totalSlides, sections, onGoTo, onBlankToggle, togglePalette, keymap, pendingJump, armJump, commitJump, cancelJump, runningPlugins, pluginHost]);
+  }, [currentSlide, totalSlides, sections, onGoTo, onNext, onPrev, onBlankToggle, togglePalette, keymap, pendingJump, armJump, commitJump, cancelJump, runningPlugins, pluginHost]);
 }
