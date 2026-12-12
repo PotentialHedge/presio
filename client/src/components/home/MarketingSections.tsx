@@ -3,7 +3,7 @@
 
 import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/CodeBlock";
 import { GitHubIcon } from "@/components/GitHubIcon";
@@ -19,6 +19,7 @@ import {
   REPO_URL,
   TYPST_EXAMPLE_PDF_URL,
   TYPST_PACKAGE_URL,
+  VSCODE_EXTENSION_URL,
 } from "./links";
 import { ScrollReveal } from "./ScrollReveal";
 
@@ -59,6 +60,10 @@ const FEATURES = [
     title: "Works offline",
     body: "Install it as an app and present with no connection at all.",
   },
+  {
+    title: "VS Code preview",
+    body: "See the deck as Presio shows it, media and notes included, right next to your source.",
+  },
 ];
 
 /** Open one of the packages' example decks, straight from GitHub. */
@@ -96,7 +101,7 @@ export function IntegrationsSection() {
       <ScrollReveal className="mx-auto max-w-6xl">
         <div className="mb-12 max-w-2xl">
           <div className="mb-3.5 font-mono text-xs font-semibold uppercase tracking-wide text-(--home2-accent)">
-            Typst &amp; LaTeX packages
+            Typst, LaTeX &amp; VS Code
           </div>
           <h2 className="mb-3 text-xl font-semibold leading-tight tracking-tight md:text-2xl">
             Write speaker notes and media straight into your source.
@@ -203,6 +208,28 @@ export function IntegrationsSection() {
         </div>
 
         {exampleError && <p className="mt-4 text-sm text-destructive">{exampleError}</p>}
+
+        <div className="mt-10 flex flex-col gap-4 rounded-2xl p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="max-w-[60ch]">
+            <h2 className="mb-2 font-mono text-lg font-bold text-(--home2-accent)">VS Code</h2>
+            <p className="text-sm text-muted-foreground">
+              Presio Preview shows your deck inside VS Code the way Presio does: media and HTML
+              animations playing in place, drawings and speaker notes, reloaded on every rebuild.
+              Search for <em>Presio Preview</em> in the Extensions view, or get it from the
+              Marketplace.
+            </p>
+          </div>
+          <Button variant="outline" className="shrink-0" asChild>
+            <a
+              href={VSCODE_EXTENSION_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track("download-vscode-extension")}>
+              <Download className="h-4 w-4" />
+              Install for VS Code
+            </a>
+          </Button>
+        </div>
       </ScrollReveal>
     </section>
   );
