@@ -37,6 +37,8 @@ export interface TimeMessage {
   t: number;
   playing: boolean;
   sampledAt: number;
+  /** The keyframe it's playing up to and will stop at. */
+  until?: number;
 }
 
 /** Item id → true when viewers run it themselves. Missing: the author's default. */
@@ -86,7 +88,8 @@ export function parseAudio(v: unknown): AudioState | null {
 export function parseTime(v: unknown): TimeMessage | null {
   if (!isRecord(v) || typeof v.slide !== "number" || typeof v.id !== "string") return null;
   if (typeof v.t !== "number" || typeof v.playing !== "boolean" || typeof v.sampledAt !== "number") return null;
-  return { slide: v.slide, id: v.id, t: v.t, playing: v.playing, sampledAt: v.sampledAt };
+  const until = typeof v.until === "number" && Number.isFinite(v.until) ? v.until : undefined;
+  return { slide: v.slide, id: v.id, t: v.t, playing: v.playing, sampledAt: v.sampledAt, until };
 }
 
 /** Whether media is silent on this device. A local deck's viewer window is on

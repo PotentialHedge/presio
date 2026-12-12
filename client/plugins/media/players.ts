@@ -15,6 +15,8 @@ export interface TimeSync {
   t: number;
   playing: boolean;
   sampledAt: number;
+  /** The keyframe it's playing up to and will stop at (s), if any. */
+  until?: number;
 }
 
 export interface PlayerHooks {
@@ -57,6 +59,19 @@ export interface Player {
   jump?(sync: TimeSync, state?: unknown): void;
   /** HTML animations, on a viewer: the presenter's page state. */
   setState?(state: unknown): void;
+  // Keyframes (video files and HTML animations):
+  /** Where it is now (s). */
+  time?(): number;
+  /** Its length (s), when known. */
+  duration?(): number | null;
+  /** Go to `t` (s), playing or paused as it is. */
+  seek?(t: number): void;
+  /** Stop at `t` (s) when playing reaches it; null: play on. */
+  hold?(t: number | null): void;
+  /** The moment it will stop at, if any. */
+  readonly holdAt?: number | null;
+  /** HTML animations: the keyframes the page itself declares. */
+  readonly keyframes?: number[];
   destroy(): void;
 }
 
@@ -137,6 +152,9 @@ class Video implements Player {
   // Whether the last command asked it to play, so a play or pause that no
   // command asked for is known to come from its own controls.
   private commanded = false;
+  // The keyframe to stop at, watched every frame while it plays.
+  private holdT: number | null = null;
+  private holdRaf = 0;
 
   constructor(p: Placement, presenter: boolean, hooks: PlayerHooks) {
     const v = this.v;
@@ -184,6 +202,43 @@ class Video implements Player {
 
   get playing() {
     return !this.v.paused;
+  }
+
+  time() {
+    return this.v.currentTime;
+  }
+
+  duration() {
+    return Number.isFinite(this.v.duration) ? this.v.duration : null;
+  }
+
+  seek(t: number) {
+    this.v.currentTime = Math.max(0, t);
+  }
+
+  get holdAt() {
+    return this.holdT;
+  }
+
+  // One already passed is dropped: stopping there would take it back.
+  hold(t: number | null) {
+    const next = t !== null && t > this.v.currentTime - 0.03 ? t : null;
+    if (next === this.holdT) return;
+    this.holdT = next;
+    cancelAnimationFrame(this.holdRaf);
+    if (next === null) return;
+    const check = () => {
+      const v = this.v;
+      if (this.holdT !== next) return;
+      if (!v.paused && v.currentTime >= next - 0.02) {
+        this.holdT = null;
+        v.pause();
+        v.currentTime = next;
+        return;
+      }
+      this.holdRaf = requestAnimationFrame(check);
+    };
+    this.holdRaf = requestAnimationFrame(check);
   }
 
   private played(playing: boolean, hooks: PlayerHooks) {
@@ -243,6 +298,7 @@ class Video implements Player {
   //  4. Re-seek only past a hard limit, as a backstop.
   follow(sync: TimeSync) {
     const v = this.v;
+    this.hold(sync.until ?? null);
     this.commanded = sync.playing;
     if (sync.playing && v.paused) v.play().catch(noop);
     else if (!sync.playing && !v.paused) v.pause();
@@ -284,6 +340,8 @@ class Video implements Player {
 
   destroy() {
     clearInterval(this.timer);
+    cancelAnimationFrame(this.holdRaf);
+    this.holdT = null;
     this.v.pause();
     this.v.removeAttribute("src");
     this.v.load();

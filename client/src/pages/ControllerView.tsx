@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Settings, TriangleAlert, Check, Option, Plus, Share2, ExternalLink, User, Puzzle, KeyRound, Keyboard, FileJson, Search, Compass, SunMoon, Sun, Moon, Monitor, Presentation } from "lucide-react";
@@ -259,6 +259,19 @@ export function ControllerView({
     setViewerPromptDismissed(true);
   };
 
+  // Next / previous: a plugin's own step on the slide first (an animation's
+  // keyframes, presio.slide.setSteps), then the slide.
+  const stepsHost = plugins.host;
+  const goNext = useCallback(() => {
+    if (!stepsHost.takeStep("next")) onGoTo(currentSlide + 1);
+  }, [stepsHost, onGoTo, currentSlide]);
+  const goPrev = useCallback(() => {
+    if (!stepsHost.takeStep("prev")) onGoTo(currentSlide - 1);
+  }, [stepsHost, onGoTo, currentSlide]);
+  useSyncExternalStore(stepsHost.subscribeSteps, stepsHost.stepsRevision);
+  const stepAhead = stepsHost.hasStep("next");
+  const stepBack = stepsHost.hasStep("prev");
+
   // Tap the left/right half of the current slide to go back/forward on touch
   // devices. Disabled while pinch-zoom is active so panning or lifting
   // fingers off a zoomed slide never flips pages. (A plugin layer taking the
@@ -268,8 +281,8 @@ export function ControllerView({
   useTouchPresenting();
   useSlideTapNav(currentCanvasEl, {
     enabled: !slideZoomActive,
-    onPrev: () => onGoTo(currentSlide - 1),
-    onNext: () => onGoTo(currentSlide + 1),
+    onPrev: goPrev,
+    onNext: goNext,
   });
 
   // The dashboard is the same on every screen; only its default arrangement
@@ -301,7 +314,7 @@ export function ControllerView({
   useEffect(() => pluginHost.setKeymap(keymap), [pluginHost, keymap]);
 
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
-  useControllerKeys({ keymap, currentSlide, totalSlides, sections: deck.sections, onGoTo, onBlankToggle, togglePalette, jump, runningPlugins, pluginHost });
+  useControllerKeys({ keymap, currentSlide, totalSlides, sections: deck.sections, onGoTo, onNext: goNext, onPrev: goPrev, onBlankToggle, togglePalette, jump, runningPlugins, pluginHost });
 
 
   // Navigations this device performs itself (viewer popup) use the page's own
@@ -425,6 +438,8 @@ export function ControllerView({
     },
     {
       goTo: onGoTo,
+      next: goNext,
+      prev: goPrev,
       toggleBlank: onBlankToggle,
       syncAll: onSyncAll,
       share: () => setShareDialogOpen(true),
@@ -582,6 +597,10 @@ export function ControllerView({
             currentSlide={currentSlide}
             totalSlides={totalSlides}
             onGoTo={onGoTo}
+            onNext={goNext}
+            onPrev={goPrev}
+            stepAhead={stepAhead}
+            stepBack={stepBack}
             className="gap-2"
           />
         </div>
@@ -596,6 +615,10 @@ export function ControllerView({
             currentSlide={currentSlide}
             totalSlides={totalSlides}
             onGoTo={onGoTo}
+            onNext={goNext}
+            onPrev={goPrev}
+            stepAhead={stepAhead}
+            stepBack={stepBack}
             pendingJump={pendingJump}
           />
           {!local && (

@@ -37,7 +37,8 @@
     "controls":    { "type": "boolean", "default": true, "description": "kind='html': show play/pause, restart and (when the length is known) a scrubber to viewers playing it themselves. The presenter always has them." },
     "interactive": { "type": "boolean", "default": true, "description": "kind='html': pointer input (clicks, drags, hovers) reaches the page, for the presenter and for viewers playing it themselves." },
     "poster_at":   { "type": "number", "minimum": 0, "description": "kind='html': the moment, in seconds, shown as its preview (thumbnails, the next-slide view, a downloaded PDF). Default: near the end, or 2s in when it has no set length." },
-    "duration":    { "type": "number", "exclusiveMinimum": 0, "description": "kind='html': the animation's length in seconds, for the scrubber and looping. Without it, it's measured from CSS animations when those are all it runs; otherwise it plays open-ended." }
+    "duration":    { "type": "number", "exclusiveMinimum": 0, "description": "kind='html': the animation's length in seconds, for the scrubber and looping. Without it, it's measured from CSS animations when those are all it runs; otherwise it plays open-ended." },
+    "keyframes":   { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "description": "Video files and HTML animations: moments, in seconds, the presenter's next / previous step through before changing slide. Next plays on to the next keyframe and stops there (or skips there, pressed while playing); after the last it plays the rest, and the next press moves on. Previous goes back to the keyframe before. An HTML animation can declare its own instead, with <meta name=\"presio-keyframes\" content=\"2, 4\"> or presio.keyframes([2, 4]); these take precedence." }
   },
   "if":   { "properties": { "kind": { "enum": ["file", "html"] } }, "required": ["kind"] },
   "then": { "required": ["filename"] },

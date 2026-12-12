@@ -319,14 +319,25 @@
   // a reload can take it back in time.
   var scripted = false;
   var stepping = false;
+  // A moment (ms) the embedder wants it to stop at — a keyframe — or null.
+  // The clock never runs past it; the frame loop pauses there.
+  var holdAt = null;
 
   function now() {
     if (clock.playing && !stepping) {
       var r = realNow();
       clock.t += (r - clock.last) * clock.rate;
       clock.last = r;
+      if (holdAt !== null && clock.t > holdAt) clock.t = holdAt;
     }
     return clock.t;
+  }
+
+  /** Stop at `t` (s) when playing reaches it; null: don't. One already
+   *  passed doesn't take the clock back. */
+  function setHold(t) {
+    var ms = t === null || t === undefined ? null : Number(t) * 1000;
+    holdAt = ms !== null && isFinite(ms) && ms > now() ? ms : null;
   }
 
   perf.now = function () {
@@ -579,6 +590,7 @@
    *  once there. */
   function seek(target, state) {
     target = Math.max(0, Number(target) || 0);
+    if (holdAt !== null && target >= holdAt) holdAt = null;
     var d = duration();
     if (d) target = Math.min(target, d);
     var t = now();
@@ -666,6 +678,11 @@
     realRaf(tick);
     if (pendingReload) return;
     var t = now();
+    if (holdAt !== null && clock.playing && t >= holdAt) {
+      setPlaying(false);
+      holdAt = null;
+      post({ type: "held", t: clock.t / 1000 });
+    }
     var d = duration();
     if (d && t >= d && clock.playing) {
       if (opts.loop !== false) {
@@ -729,6 +746,7 @@
     else if (m.cmd === "pause") setPlaying(false);
     else if (m.cmd === "seek") seek(Number(m.t) * 1000);
     else if (m.cmd === "rate") setRate(m.rate);
+    else if (m.cmd === "hold") setHold(m.t);
     else if (m.cmd === "mute") {
       muted = !!m.muted;
       mediaElements().forEach(function (el) {
@@ -1195,6 +1213,38 @@
   var pendingApp; // a state that came before the page called presio.sync
   var lastShared = null;
 
+  // --- Keyframes ---
+  //
+  // Moments (seconds) the presenter's next / previous step through, declared
+  // by the page itself:
+  //
+  //   <meta name="presio-keyframes" content="2, 4.5">
+  //   presio.keyframes([2, 4.5])
+  //
+  // The call wins over the tag, and can be made again (when the page knows
+  // its timeline only once loaded). Keyframes the deck gives take precedence.
+
+  var pageKeyframes = null;
+  var started = false;
+  function setKeyframes(list) {
+    var times = (Array.isArray(list) ? list : [])
+      .map(function (t) {
+        return typeof t === "number" ? t : parseFloat(t);
+      })
+      .filter(function (t) {
+        return isFinite(t) && t > 0;
+      })
+      .sort(function (a, b) {
+        return a - b;
+      });
+    pageKeyframes = times;
+    if (started) post({ type: "keyframes", times: times });
+  }
+  function metaKeyframes() {
+    var meta = D.querySelector('meta[name="presio-keyframes"]');
+    if (meta && pageKeyframes === null) setKeyframes(String(meta.getAttribute("content") || "").split(/[\s,;]+/));
+  }
+
   W.presio = {
     sync: function (api) {
       if (!api || typeof api.get !== "function" || typeof api.set !== "function") {
@@ -1207,6 +1257,10 @@
         pendingApp = undefined;
         setApp(app);
       }
+    },
+    keyframes: function (times) {
+      if (!Array.isArray(times)) throw new TypeError("presio.keyframes takes an array of seconds");
+      setKeyframes(times);
     },
   };
 
@@ -1308,7 +1362,9 @@
     } else if (!embedded && opts.autoplay !== false) {
       setPlaying(true);
     }
-    post({ type: "ready", restored: !!saved });
+    metaKeyframes();
+    started = true;
+    post({ type: "ready", restored: !!saved, keyframes: pageKeyframes });
     status(true);
     realRaf(tick);
     share();

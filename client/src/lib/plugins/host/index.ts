@@ -32,6 +32,7 @@ import { Layers, type PluginLayer } from "./layers";
 import { Messages, type WireEvent } from "./messages";
 import { Settings } from "./settings";
 import { Storage } from "./storage";
+import { Steps, type StepDirection } from "./steps";
 import {
   FULL_PAGE,
   FULL_VIEW,
@@ -54,11 +55,12 @@ export { APP_COMMAND_PREFIX, type AppCommandHandler } from "./commands";
 export type { LayerItem, PluginLayer } from "./layers";
 export type { DeckChange, ExportMode, PageSize } from "./deck";
 export { audienceViewerId, type AudienceLink } from "./audience";
+export type { StepDirection } from "./steps";
 
 /** What this host implements (presio.supports()). */
 export const HOST_CAPABILITIES: Capability[] = [
   "slide", "context", "settings", "storage", "messages", "commands", "deck", "layers", "history", "blobs", "clock", "ui", "panels",
-  "audience", "status", "viewerSheet", "palette", "viewers",
+  "audience", "status", "viewerSheet", "palette", "viewers", "steps",
 ];
 
 /** A file the presenter picked for a button that asks for one. */
@@ -104,6 +106,7 @@ export class PluginHost implements HostCore {
   private layers: Layers;
   private historyModule: History;
   private ui: Ui;
+  private steps: Steps;
   /** presio.audience: viewers' input, and the way to wherever it's held. */
   readonly audience: Audience;
   /** presio.viewers: who runs which plugin (presenter), or what runs here (viewer). */
@@ -120,6 +123,7 @@ export class PluginHost implements HostCore {
     this.layers = new Layers();
     this.historyModule = new History(this);
     this.ui = new Ui(this);
+    this.steps = new Steps(this);
     this.audience = new Audience(this);
     this.viewers = new Viewers(this);
     this.table = {
@@ -132,6 +136,7 @@ export class PluginHost implements HostCore {
       ...this.historyModule.methods,
       ...this.ui.methods,
       ...this.audience.methods,
+      ...this.steps.methods,
     };
   }
 
@@ -204,6 +209,7 @@ export class PluginHost implements HostCore {
       prev.session.id !== next.session.id ||
       prev.session.local !== next.session.local ||
       prev.session.joinUrl !== next.session.joinUrl;
+    if (prev.slide.current !== next.slide.current) this.steps.clear();
     for (const conn of this.conns) {
       if (otherChanged) this.emit(conn, "context.change", { context: this.frameContext(conn.plugin, conn.surface, conn.panel) });
       else if (slideChanged) this.emit(conn, "slide.change", { slide: next.slide });
@@ -349,6 +355,24 @@ export class PluginHost implements HostCore {
 
   subscribeCommands = (listener: () => void) => this.commands.subscribe(listener);
 
+  // --- Plugins' own steps on the slide (presio.slide.setSteps) ---
+
+  /** The presenter's next / previous: true when a plugin took it as a step
+   *  of its own, so the deck stays where it is. */
+  takeStep(direction: StepDirection): boolean {
+    return this.steps.take(direction);
+  }
+
+  /** Whether a plugin has a step to take in this direction. */
+  hasStep(direction: StepDirection): boolean {
+    return this.steps.has(direction);
+  }
+
+  /** Changes whenever any plugin's claims do (for useSyncExternalStore). */
+  stepsRevision = () => this.steps.revision;
+
+  subscribeSteps = (listener: () => void) => this.steps.subscribe(listener);
+
   // --- Status items ---
 
   statusItems(pluginId: string): Record<string, StatusState> {
@@ -401,6 +425,7 @@ export class PluginHost implements HostCore {
     return {
       disconnect: () => {
         this.conns.delete(conn);
+        this.steps.drop(conn);
         port.close();
         this.viewers.framesChanged();
         if (conn.commands.size) this.commands.changed();

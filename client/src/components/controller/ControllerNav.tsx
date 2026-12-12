@@ -87,6 +87,10 @@ export function ControllerNav({
   currentSlide,
   totalSlides,
   onGoTo,
+  onNext = () => onGoTo(currentSlide + 1),
+  onPrev = () => onGoTo(currentSlide - 1),
+  stepAhead = false,
+  stepBack = false,
   pendingJump = null,
   size = "default",
   showCount = true,
@@ -95,6 +99,12 @@ export function ControllerNav({
   currentSlide: number;
   totalSlides: number;
   onGoTo: (slide: number) => void;
+  /** Next / previous, when they may be a plugin's step rather than a slide. */
+  onNext?: () => void;
+  onPrev?: () => void;
+  /** A plugin has a step to take that way: the button works at the deck's ends too. */
+  stepAhead?: boolean;
+  stepBack?: boolean;
   pendingJump?: string | null;
   size?: "default" | "lg";
   showCount?: boolean;
@@ -107,8 +117,8 @@ export function ControllerNav({
       <Button
         variant="outline"
         className={buttonClass}
-        onClick={() => onGoTo(currentSlide - 1)}
-        disabled={currentSlide <= 1}
+        onClick={onPrev}
+        disabled={currentSlide <= 1 && !stepBack}
       >
         Previous
       </Button>
@@ -123,8 +133,8 @@ export function ControllerNav({
       <Button
         variant="outline"
         className={buttonClass}
-        onClick={() => onGoTo(currentSlide + 1)}
-        disabled={currentSlide >= totalSlides}
+        onClick={onNext}
+        disabled={currentSlide >= totalSlides && !stepAhead}
       >
         Next
       </Button>

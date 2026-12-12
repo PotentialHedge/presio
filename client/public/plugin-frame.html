@@ -40,6 +40,10 @@
     var ctx = d.context;
     var capabilities = (d.capabilities || []).slice();
     var slideListeners = [];
+    var stepListeners = [];
+    // What this frame last claimed (presio.slide.setSteps): the host forgets
+    // claims when the slide changes, and so does this.
+    var stepClaim = { next: false, prev: false };
     var messageListeners = [];
     var contextListeners = [];
     var settingsListeners = [];
@@ -127,8 +131,12 @@
         each(contextListeners, api);
       },
       "slide.change": function (p) {
+        if (!ctx.slide || p.slide.current !== ctx.slide.current) stepClaim = { next: false, prev: false };
         ctx.slide = p.slide;
         each(slideListeners, ctx.slide);
+      },
+      "slide.step": function (p) {
+        if (p.direction === "next" || p.direction === "prev") each(stepListeners, p.direction);
       },
       "settings.change": function (p) {
         ctx.settings = p.settings;
@@ -437,6 +445,21 @@
         get current() { return ctx.slide.current; },
         get total() { return ctx.slide.total; },
         onChange: function (cb) { return subscribe(slideListeners, cb); },
+        /**
+         * Presenter: claim the deck's "next" and / or "previous" for steps of
+         * the plugin's own on the current slide (an animation's keyframes):
+         * while claimed, they call onStep instead of changing the slide. A
+         * slide change drops the claim; claim again for the new slide.
+         */
+        setSteps: function (steps) {
+          var next = !!(steps && steps.next);
+          var prev = !!(steps && steps.prev);
+          if (next === stepClaim.next && prev === stepClaim.prev) return;
+          stepClaim = { next: next, prev: prev };
+          if (capabilities.indexOf("steps") >= 0) fire("slide.setSteps", stepClaim);
+        },
+        /** The presenter pressed next or previous while it was claimed. */
+        onStep: function (cb) { return subscribe(stepListeners, cb); },
       },
       messages: {
         /**

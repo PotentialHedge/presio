@@ -108,6 +108,9 @@ export const CAPABILITIES = [
   /** Which viewers run the plugin (presio.viewers), and messages for one
    *  of them (presio.messages.send with `to`). */
   "viewers",
+  /** Steps of a plugin's own on the current slide, taken by the presenter's
+   *  next / previous before the deck moves (presio.slide.setSteps). */
+  "steps",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -150,6 +153,7 @@ export type HostMethod =
   | "ui.setInteractive"
   | "ui.setButton"
   | "ui.setStatus"
+  | "slide.setSteps"
   | "audience.set"
   | "audience.open"
   | "audience.close"
@@ -170,6 +174,9 @@ export type FrameMethod =
 export type FrameEvent =
   | "context.change"
   | "slide.change"
+  /** { direction: "next" | "prev" }: the presenter moved on while this frame
+   *  claimed that direction (presio.slide.setSteps): its step, not a slide. */
+  | "slide.step"
   | "settings.change"
   | "storage.change"
   | "commands.shortcuts"
