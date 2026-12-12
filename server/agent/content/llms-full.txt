@@ -49,6 +49,16 @@ Notes:
 - Synced decks updated this way reload live for anyone viewing them, over REST and over MCP alike. For a synced deck the returned url is the viewer link (`BASE/s/:id`) and carries no token — keep the token you were given at create time.
 - Send each of `session_id` and `controller_token` exactly once. A duplicated field is a 400, not a silent new presentation.
 
+## Notes, media and HTML in a deck
+
+Decks made with the Presio Typst or LaTeX package carry speaker notes and embedded media as PDF attachments: GIFs, MP4/WebM, YouTube/Vimeo links, and (Typst) **HTML pages embedded in the PDF** that play inside the slide as live animations. Presio runs the page in a sandboxed frame on a clock it controls, so it plays, pauses and seeks like a video; viewers follow the presenter, or with `sync: "independent"` play and explore it themselves.
+
+```typst
+#media(path("orbit/index.html"), assets: (path("orbit/js/main.js"),), width: 70%, aspect-ratio: 16/9)
+```
+
+Sidecar format and options: BASE/check.md. Preview a deck while writing it with the VS Code extension: https://marketplace.visualstudio.com/items?itemName=presio.presio-preview (`code --install-extension presio.presio-preview`)
+
 ## Validate sidecar attachments
 
 ```bash

@@ -2,7 +2,7 @@
 title: Presio agent brief
 description: What AI agents can do with Presio — capabilities, setup, limits, and examples.
 canonical: BASE/AGENTS.md
-last_updated: 2026-08-27
+last_updated: 2026-12-03
 ---
 
 # Presio agent brief
@@ -13,6 +13,17 @@ last_updated: 2026-08-27
 2. **Update a presentation you already created** by repeating the present call with its `session_id` + `controller_token` (the `t=` parameter of the returned url) — the deck is replaced in place and the same link keeps working.
 3. **Validate** Presio notes/media sidecars via `POST /api/check` or MCP tool `check_pdf`.
 4. **Build a plugin** the user describes ("build me a Presio plugin that …"): follow `BASE/plugins.md` (MCP tool `plugin_guide`). You make a `presio-<name>` GitHub repo from the template, check it with `BASE/plugins/check.mjs`, tag a release and open `BASE/?plugins=<owner>/<name>@v0.1.0`; the user only confirms a trust prompt.
+
+## What a deck can carry
+
+Any PDF presents. Decks built with the Presio packages also carry, as PDF attachments:
+
+- **Speaker notes** (markdown), shown to the presenter only.
+- **Embedded media**: GIFs, MP4/WebM, YouTube/Vimeo links, and **HTML** — an HTML page (with its JS/CSS/assets) embedded in the PDF and played in the slide as a live animation. Presio controls its clock (play, pause, seek, speed); viewers follow the presenter, or with `sync: "independent"` each viewer plays and explores it themselves. State the presenter changes reaches viewers (form fields, or anything the page hands to `presio.sync({ get, set })`).
+
+Author them with the Typst package (`#speaker-notes[…]`, `#media(path("anim/index.html"), assets: (path("anim/main.js"),))`) or the LaTeX package (notes and video/GIF/YouTube media; no HTML yet). Sidecar format and options: `BASE/check.md`.
+
+To preview a deck while writing it, there is a VS Code extension, Presio Preview: https://marketplace.visualstudio.com/items?itemName=presio.presio-preview (install with `code --install-extension presio.presio-preview`).
 
 ## Preferred workflow
 

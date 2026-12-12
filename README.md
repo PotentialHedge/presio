@@ -24,6 +24,7 @@ This repository is the source of the hosted service.
 - **Embedded media**: videos, GIFs, YouTube/Vimeo and HTML animations, with playback synced to viewers — or, for an animation, handed to each viewer to play and explore themselves.
 - **Timer**, a **customizable layout** and **remappable shortcuts**.
 - **Plugins**: add features such as polls or captions; see [Plugins](#plugins).
+- **VS Code preview**: [install the extension](https://marketplace.visualstudio.com/items?itemName=presio.presio-preview) to preview a deck next to its source; see [vscode/](vscode/README.md).
 - **Agent APIs**: an MCP server and a REST API; see [Use it from an AI agent](#use-it-from-an-ai-agent).
 
 ## Adding videos and speaker notes

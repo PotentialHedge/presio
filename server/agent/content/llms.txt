@@ -2,7 +2,7 @@
 
 > Present PDFs locally or live across devices. Local by default — your PDF stays in the browser unless you sync.
 
-Presio is a PDF presentation tool: controller + viewer windows, speaker notes, embedded media, and optional online sync.
+Presio is a PDF presentation tool: controller + viewer windows, speaker notes, embedded media (videos, GIFs, YouTube/Vimeo, and HTML pages embedded in the PDF that play as live animations), and optional online sync. A VS Code extension previews decks next to their source.
 
 ## For AI agents
 
