@@ -475,16 +475,17 @@
         /** The presenter pressed next or previous while it was claimed. */
         onStep: function (cb) { return subscribe(stepListeners, cb); },
         /**
-         * "slide" surface ("covers"): the slides this frame draws over the
-         * page on (a video where the PDF has a placeholder). On those, a new
-         * page shows only once the frame has handled the change (briefly at
-         * most), so the two appear together.
+         * "slide" surface ("covers"): where this frame draws over the page,
+         * [{ slide, x, y, w, h }] in page fractions (a video where the PDF
+         * has a placeholder). On a slide change Presio masks those parts of
+         * the new page until this frame has drawn it, so the placeholder
+         * doesn't show first.
          */
-        setCovers: function (slides) {
+        setCovers: function (covers) {
           if (capabilities.indexOf("covers") < 0) return;
-          var list = Array.isArray(slides) ? slides.filter(function (n) { return n === Math.floor(n) && n >= 1; }) : [];
+          var list = Array.isArray(covers) ? covers : [];
           covering = list.length > 0;
-          fire("slide.setCovers", { slides: list });
+          fire("slide.setCovers", { covers: list });
           reportShown();
         },
       },

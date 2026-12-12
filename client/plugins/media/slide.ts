@@ -615,9 +615,11 @@ export function runSlide() {
     }
     const prev = placements;
     placements = next;
-    // Pages with media on them wait for it, so their placeholder never
-    // shows on its own first.
-    if (presio.supports("covers")) presio.slide.setCovers([...placements.keys()]);
+    // Where media goes, a new page's placeholder stays masked until the
+    // media is drawn, so it never shows on its own first.
+    if (presio.supports("covers")) {
+      presio.slide.setCovers([...placements.values()].flat().map(({ slide: s, x, y, w, h }) => ({ slide: s, x, y, w, h })));
+    }
     dropAhead();
     build();
     release(prev);

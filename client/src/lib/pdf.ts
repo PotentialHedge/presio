@@ -475,6 +475,51 @@ export function clearCache() {
  * With `ifEmpty`, a container that already shows something is left alone.
  * A page that fails to render leaves the container as it was.
  */
+/**
+ * Mask parts of a page just put in `container` (a canvas drawn object-fit:
+ * contain) in the page's background colour, until `cover.drawn` settles.
+ * The colour is read off the page's top-left corner, which on a slide is
+ * almost always its background.
+ */
+function maskCovered(
+  container: HTMLElement,
+  canvas: HTMLCanvasElement,
+  cover: { rects: { x: number; y: number; w: number; h: number }[]; drawn: Promise<void> },
+) {
+  let color = "transparent";
+  try {
+    const [r, g, b] = canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data;
+    color = `rgb(${r}, ${g}, ${b})`;
+  } catch {
+    return;
+  }
+  // Where the page is drawn in the container (object-fit: contain).
+  const cw = container.clientWidth;
+  const ch = container.clientHeight;
+  const scale = Math.min(cw / canvas.width, ch / canvas.height);
+  const pw = canvas.width * scale;
+  const ph = canvas.height * scale;
+  const left = (cw - pw) / 2;
+  const top = (ch - ph) / 2;
+  const masks = cover.rects.map((r) => {
+    const el = document.createElement("div");
+    Object.assign(el.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      background: color,
+      left: `${left + r.x * pw}px`,
+      top: `${top + r.y * ph}px`,
+      width: `${r.w * pw}px`,
+      height: `${r.h * ph}px`,
+    });
+    container.appendChild(el);
+    return el;
+  });
+  void cover.drawn.then(() => {
+    for (const el of masks) el.remove();
+  });
+}
+
 export function renderPageInto(
   container: HTMLElement,
   pdf: PDFDocumentProxy,
@@ -483,24 +528,26 @@ export function renderPageInto(
   {
     ifEmpty = false,
     onPainted,
-    until,
+    cover,
   }: {
     ifEmpty?: boolean;
     onPainted?: () => void;
-    /** Show the page only once this settles too: the plugins drawing over
-     *  it have switched to it (PluginHost.slideCovered). */
-    until?: Promise<unknown> | null;
+    /** Parts of the page to mask in its background colour until `drawn`
+     *  settles: where plugins draw over it (PluginHost.pageCover), so its
+     *  placeholder doesn't show before they do. */
+    cover?: { rects: { x: number; y: number; w: number; h: number }[]; drawn: Promise<void> } | null;
   } = {},
 ): () => void {
   let stale = false;
-  Promise.all([renderPage(pdf, pageNum, opts), until])
-    .then(([canvas]) => {
+  renderPage(pdf, pageNum, opts)
+    .then((canvas) => {
       if (stale || (ifEmpty && container.childElementCount > 0)) return;
       container.innerHTML = "";
       canvas.style.width = "100%";
       canvas.style.height = "100%";
       canvas.style.objectFit = "contain";
       container.appendChild(canvas);
+      if (cover) maskCovered(container, canvas, cover);
       onPainted?.();
     })
     .catch((err) => {

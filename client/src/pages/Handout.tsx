@@ -227,11 +227,16 @@ export default function Handout() {
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
     const opts = { targetWidth: size.width, targetHeight: size.height };
-    // On a slide media covers, the page waits (briefly) for the media.
-    const stop = renderPageInto(canvasEl, deck.pdf, current, opts, { until: host.slideCovered(current) });
-    // The next page drawn ahead, so paging on shows it at once.
-    if (current < deck.totalSlides) void renderPage(deck.pdf, current + 1, opts).catch(() => {});
-    return stop;
+    // Where media goes, the placeholder is masked until the media shows.
+    const stop = renderPageInto(canvasEl, deck.pdf, current, opts, { cover: host.pageCover(current) });
+    // The next page drawn ahead, so paging on shows it at once — a moment
+    // later, so drawing it never holds up this slide's own change.
+    const ahead =
+      current < deck.totalSlides ? setTimeout(() => void renderPage(deck.pdf, current + 1, opts).catch(() => {}), 120) : undefined;
+    return () => {
+      stop();
+      clearTimeout(ahead);
+    };
   }, [deck, current, canvasEl, size.width, size.height, host]);
 
   const { busy: downloading, download } = useDeckDownload(

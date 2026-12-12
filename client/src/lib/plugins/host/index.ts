@@ -33,7 +33,7 @@ import { Messages, type WireEvent } from "./messages";
 import { Settings } from "./settings";
 import { Storage } from "./storage";
 import { Steps, type StepDirection } from "./steps";
-import { Covers } from "./covers";
+import { Covers, type PageCover } from "./covers";
 import {
   FULL_PAGE,
   FULL_VIEW,
@@ -57,6 +57,7 @@ export type { LayerItem, PluginLayer } from "./layers";
 export type { DeckChange, ExportMode, PageSize } from "./deck";
 export { audienceViewerId, type AudienceLink } from "./audience";
 export type { StepDirection } from "./steps";
+export type { PageCover } from "./covers";
 
 /** What this host implements (presio.supports()). */
 export const HOST_CAPABILITIES: Capability[] = [
@@ -372,11 +373,10 @@ export class PluginHost implements HostCore {
     return this.steps.has(direction);
   }
 
-  /** Resolves once the plugins drawing over this slide's page (media) have
-   *  drawn it, so the page can show with them; null when none do, or after
-   *  a short limit (presio.slide.setCovers). */
-  slideCovered(slide: number): Promise<void> | null {
-    return this.covers.ready(slide);
+  /** The parts of this slide's page plugins draw over (media) and haven't
+   *  drawn yet, to mask until they have; null when none (presio.slide.setCovers). */
+  pageCover(slide: number): PageCover | null {
+    return this.covers.cover(slide);
   }
 
   /** Changes whenever any plugin's claims do (for useSyncExternalStore). */

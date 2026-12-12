@@ -170,7 +170,7 @@ export function PreviewApp() {
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
     return renderPageInto(canvasEl, deck.pdf, current, { targetWidth: size.width, targetHeight: size.height }, {
-      until: host.host.slideCovered(current),
+      cover: host.host.pageCover(current),
     });
   }, [deck, current, canvasEl, size.width, size.height, host.host]);
 

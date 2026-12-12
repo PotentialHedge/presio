@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { loadPdf, loadPdfData, freshPdfUrl, loadLatestPdf, renderPageInto, clearCache, destroyPdf, preloadPdf, isTransient } from "@/lib/pdf";
+import { loadPdf, loadPdfData, freshPdfUrl, loadLatestPdf, renderPage, renderPageInto, clearCache, destroyPdf, preloadPdf, isTransient } from "@/lib/pdf";
 import { makeDeck, loadDeckExtras, type DeckExtras } from "@/lib/deck";
 import { useRenderTargetSize } from "@/hooks/useRenderTargetSize";
 import { useElementRef } from "@/hooks/useElementRef";
@@ -546,14 +546,23 @@ export default function Presentation() {
     const container = currentCanvasEl;
     // A rapid slide change could otherwise leave a stale page on screen —
     // with plugins' layers already showing the new slide over it.
-    return renderPageInto(container, pdf, displaySlide, { targetWidth: view.width * renderScale, targetHeight: view.height * renderScale }, {
-      // On a slide media covers, the page waits (briefly) for the media to
-      // be on screen, so its placeholder doesn't flash first.
-      until: plugins.host.slideCovered(displaySlide),
+    const opts = { targetWidth: view.width * renderScale, targetHeight: view.height * renderScale };
+    const stop = renderPageInto(container, pdf, displaySlide, opts, {
+      // Where media goes, the page's placeholder is masked until the media
+      // is on screen, so it never flashes first; the page itself shows at once.
+      cover: plugins.host.pageCover(displaySlide),
       onPainted: () => {
         if (loadTimerRef.current?.pdf === pdf) loadTimerRef.current.timer.mark("paint");
       },
     });
+    // The next page drawn ahead at this size, so moving on shows it at once —
+    // a moment later, so drawing it never holds up this slide's own change.
+    const ahead =
+      displaySlide < pdf.numPages ? setTimeout(() => void renderPage(pdf, displaySlide + 1, opts).catch(() => {}), 120) : undefined;
+    return () => {
+      stop();
+      clearTimeout(ahead);
+    };
     // The container comes and goes with the view (and card) that owns it:
     // render into whichever one is mounted now.
   }, [pdf, displaySlide, currentCanvasEl, view.width, view.height, renderScale, plugins.host]);

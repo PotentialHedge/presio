@@ -341,8 +341,8 @@ presio.slide.onChange(({ current, total }) => {})  // → unsubscribe()
 presio.slide.setSteps({ next, prev })      // presenter or solo ("steps"): claim next / previous for the plugin's own
                                            // steps on this slide; dropped on a slide change
 presio.slide.onStep(direction => {})       // "next" | "prev", pressed while claimed: a step, not a slide
-presio.slide.setCovers([3, 9])             // "slide" surface ("covers"): slides it draws over the page on; their
-                                           // page waits (≤150 ms) for this frame to switch, so nothing flashes
+presio.slide.setCovers([{ slide, x, y, w, h }])  // "slide" surface ("covers"): where it draws over the page (page
+                                           // fractions); a new page masks those parts until this frame has drawn it
 presio.onContextChange(presio => {})       // session/role/theme or shortcuts changed
 
 presio.messages.send(type, payload, { retain, volatile })  // message the plugin's other instances
