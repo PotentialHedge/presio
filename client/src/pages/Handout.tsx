@@ -227,11 +227,12 @@ export default function Handout() {
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
     const opts = { targetWidth: size.width, targetHeight: size.height };
-    const stop = renderPageInto(canvasEl, deck.pdf, current, opts);
+    // On a slide media covers, the page waits (briefly) for the media.
+    const stop = renderPageInto(canvasEl, deck.pdf, current, opts, { until: host.slideCovered(current) });
     // The next page drawn ahead, so paging on shows it at once.
     if (current < deck.totalSlides) void renderPage(deck.pdf, current + 1, opts).catch(() => {});
     return stop;
-  }, [deck, current, canvasEl, size.width, size.height]);
+  }, [deck, current, canvasEl, size.width, size.height, host]);
 
   const { busy: downloading, download } = useDeckDownload(
     deck ?? ({ filename: info?.filename ?? "slides" } as Deck),

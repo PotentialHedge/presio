@@ -480,11 +480,21 @@ export function renderPageInto(
   pdf: PDFDocumentProxy,
   pageNum: number,
   opts: RenderOptions,
-  { ifEmpty = false, onPainted }: { ifEmpty?: boolean; onPainted?: () => void } = {},
+  {
+    ifEmpty = false,
+    onPainted,
+    until,
+  }: {
+    ifEmpty?: boolean;
+    onPainted?: () => void;
+    /** Show the page only once this settles too: the plugins drawing over
+     *  it have switched to it (PluginHost.slideCovered). */
+    until?: Promise<unknown> | null;
+  } = {},
 ): () => void {
   let stale = false;
-  renderPage(pdf, pageNum, opts)
-    .then((canvas) => {
+  Promise.all([renderPage(pdf, pageNum, opts), until])
+    .then(([canvas]) => {
       if (stale || (ifEmpty && container.childElementCount > 0)) return;
       container.innerHTML = "";
       canvas.style.width = "100%";

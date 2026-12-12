@@ -169,8 +169,10 @@ export function PreviewApp() {
   const size = useRenderTargetSize(canvasEl, !!deck);
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
-    return renderPageInto(canvasEl, deck.pdf, current, { targetWidth: size.width, targetHeight: size.height });
-  }, [deck, current, canvasEl, size.width, size.height]);
+    return renderPageInto(canvasEl, deck.pdf, current, { targetWidth: size.width, targetHeight: size.height }, {
+      until: host.host.slideCovered(current),
+    });
+  }, [deck, current, canvasEl, size.width, size.height, host.host]);
 
   const panels = plugins.flatMap((plugin) => plugin.manifest.contributes.panels.map((panel) => ({ plugin, panel })));
   const errors = issues.filter((i) => i.level === "error").length;

@@ -123,6 +123,19 @@
       return err;
     }
 
+    // A slide surface that covers slides (presio.slide.setCovers): tell the
+    // host once what the plugin did for the new slide is about to paint, so
+    // a covered page shows with it. requestAnimationFrame runs right before
+    // the frame's next paint. Reporting sooner lets the page win the race
+    // and its placeholder show for a frame; this way the worst case is the
+    // new media over the old page for a frame, which reads as a page turn.
+    var covering = false;
+    function reportShown() {
+      if (!covering) return;
+      var current = ctx.slide.current;
+      requestAnimationFrame(function () { fire("slide.shown", { current: current }); });
+    }
+
     // --- What the host sends ---
 
     var events = {
@@ -134,6 +147,7 @@
         if (!ctx.slide || p.slide.current !== ctx.slide.current) stepClaim = { next: false, prev: false };
         ctx.slide = p.slide;
         each(slideListeners, ctx.slide);
+        reportShown();
       },
       "slide.step": function (p) {
         if (p.direction === "next" || p.direction === "prev") each(stepListeners, p.direction);
@@ -460,6 +474,19 @@
         },
         /** The presenter pressed next or previous while it was claimed. */
         onStep: function (cb) { return subscribe(stepListeners, cb); },
+        /**
+         * "slide" surface ("covers"): the slides this frame draws over the
+         * page on (a video where the PDF has a placeholder). On those, a new
+         * page shows only once the frame has handled the change (briefly at
+         * most), so the two appear together.
+         */
+        setCovers: function (slides) {
+          if (capabilities.indexOf("covers") < 0) return;
+          var list = Array.isArray(slides) ? slides.filter(function (n) { return n === Math.floor(n) && n >= 1; }) : [];
+          covering = list.length > 0;
+          fire("slide.setCovers", { slides: list });
+          reportShown();
+        },
       },
       messages: {
         /**

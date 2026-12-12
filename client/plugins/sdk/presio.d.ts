@@ -119,7 +119,7 @@ interface PresioAudienceChange {
 type PresioCapability =
   | "slide" | "context" | "settings" | "storage" | "messages" | "commands" | "deck" | "layers"
   | "history" | "blobs" | "clock" | "ui" | "panels" | "audience" | "status" | "viewerSheet" | "palette" | "viewers"
-  | "steps";
+  | "steps" | "covers";
 
 /** Why a call failed: an Error with one of these as `code`. */
 type PresioErrorCode = "MethodNotFound" | "PermissionDenied" | "InvalidParams" | "Unavailable" | "Internal";
@@ -165,6 +165,11 @@ interface Presio {
      *  change drops the claim: claim again for the new slide. */
     setSteps(steps: { next?: boolean; prev?: boolean }): void;
     onStep(cb: (direction: "next" | "prev") => void): Unsubscribe;
+    /** "slide" surface ("covers"): the slides this frame draws over the page
+     *  on (a video where the PDF has a placeholder). On those, a new page
+     *  shows only once the frame has handled the change (150 ms at most), so
+     *  the two appear together instead of the placeholder flashing first. */
+    setCovers(slides: number[]): void;
   };
   readonly messages: {
     /** retain: true for the session, "deck" until the deck is replaced; a

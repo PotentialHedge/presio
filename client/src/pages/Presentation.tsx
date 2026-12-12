@@ -547,13 +547,16 @@ export default function Presentation() {
     // A rapid slide change could otherwise leave a stale page on screen —
     // with plugins' layers already showing the new slide over it.
     return renderPageInto(container, pdf, displaySlide, { targetWidth: view.width * renderScale, targetHeight: view.height * renderScale }, {
+      // On a slide media covers, the page waits (briefly) for the media to
+      // be on screen, so its placeholder doesn't flash first.
+      until: plugins.host.slideCovered(displaySlide),
       onPainted: () => {
         if (loadTimerRef.current?.pdf === pdf) loadTimerRef.current.timer.mark("paint");
       },
     });
     // The container comes and goes with the view (and card) that owns it:
     // render into whichever one is mounted now.
-  }, [pdf, displaySlide, currentCanvasEl, view.width, view.height, renderScale]);
+  }, [pdf, displaySlide, currentCanvasEl, view.width, view.height, renderScale, plugins.host]);
 
   // Mirror a local state change outward: always to other same-browser windows
   // (BroadcastChannel) and, for synced sessions, to the server (socket). The

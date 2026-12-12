@@ -33,6 +33,7 @@ import { Messages, type WireEvent } from "./messages";
 import { Settings } from "./settings";
 import { Storage } from "./storage";
 import { Steps, type StepDirection } from "./steps";
+import { Covers } from "./covers";
 import {
   FULL_PAGE,
   FULL_VIEW,
@@ -60,7 +61,7 @@ export type { StepDirection } from "./steps";
 /** What this host implements (presio.supports()). */
 export const HOST_CAPABILITIES: Capability[] = [
   "slide", "context", "settings", "storage", "messages", "commands", "deck", "layers", "history", "blobs", "clock", "ui", "panels",
-  "audience", "status", "viewerSheet", "palette", "viewers", "steps",
+  "audience", "status", "viewerSheet", "palette", "viewers", "steps", "covers",
 ];
 
 /** A file the presenter picked for a button that asks for one. */
@@ -107,6 +108,7 @@ export class PluginHost implements HostCore {
   private historyModule: History;
   private ui: Ui;
   private steps: Steps;
+  private covers = new Covers();
   /** presio.audience: viewers' input, and the way to wherever it's held. */
   readonly audience: Audience;
   /** presio.viewers: who runs which plugin (presenter), or what runs here (viewer). */
@@ -137,6 +139,7 @@ export class PluginHost implements HostCore {
       ...this.ui.methods,
       ...this.audience.methods,
       ...this.steps.methods,
+      ...this.covers.methods,
     };
   }
 
@@ -369,6 +372,13 @@ export class PluginHost implements HostCore {
     return this.steps.has(direction);
   }
 
+  /** Resolves once the plugins drawing over this slide's page (media) have
+   *  drawn it, so the page can show with them; null when none do, or after
+   *  a short limit (presio.slide.setCovers). */
+  slideCovered(slide: number): Promise<void> | null {
+    return this.covers.ready(slide);
+  }
+
   /** Changes whenever any plugin's claims do (for useSyncExternalStore). */
   stepsRevision = () => this.steps.revision;
 
@@ -427,6 +437,7 @@ export class PluginHost implements HostCore {
       disconnect: () => {
         this.conns.delete(conn);
         this.steps.drop(conn);
+        this.covers.drop(conn);
         port.close();
         this.viewers.framesChanged();
         if (conn.commands.size) this.commands.changed();
