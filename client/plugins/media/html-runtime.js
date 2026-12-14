@@ -1379,9 +1379,16 @@
     }
     metaKeyframes();
     started = true;
-    post({ type: "ready", restored: !!saved, keyframes: pageKeyframes });
-    status(true);
-    realRaf(tick);
+    // Ready once its first frame is on screen: until then what shows is the
+    // page's markup before its script has set it up, which for many an
+    // animation is its end state (all of it showing), not where it starts.
+    realRaf(function () {
+      tick();
+      realRaf(function () {
+        post({ type: "ready", restored: !!saved, keyframes: pageKeyframes });
+        status(true);
+      });
+    });
     share();
   }
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", start);

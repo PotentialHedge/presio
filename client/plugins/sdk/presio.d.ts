@@ -119,7 +119,7 @@ interface PresioAudienceChange {
 type PresioCapability =
   | "slide" | "context" | "settings" | "storage" | "messages" | "commands" | "deck" | "layers"
   | "history" | "blobs" | "clock" | "ui" | "panels" | "audience" | "status" | "viewerSheet" | "palette" | "viewers"
-  | "steps";
+  | "steps" | "covers";
 
 /** Why a call failed: an Error with one of these as `code`. */
 type PresioErrorCode = "MethodNotFound" | "PermissionDenied" | "InvalidParams" | "Unavailable" | "Internal";
@@ -162,6 +162,18 @@ interface Presio {
      *  change drops the claim: claim again for the new slide. */
     setSteps(steps: { next?: boolean; prev?: boolean }): void;
     onStep(cb: (direction: "next" | "prev") => void): Unsubscribe;
+    /** "slide" surface ("covers"): where this frame draws over the page, in
+     *  page fractions (a video where the PDF has a placeholder). On a slide
+     *  change Presio shows the new page at once with those parts masked in
+     *  its background colour, and this frame out of sight, until it has
+     *  drawn the new slide, so neither the placeholder nor the last slide's
+     *  media shows first. `ready(slide)`, when given, settles once what the
+     *  frame shows on that slide is on screen (by default: as soon as it
+     *  has handled the change). */
+    setCovers(
+      covers: { slide: number; x: number; y: number; w: number; h: number }[],
+      ready?: (slide: number) => Promise<unknown> | void,
+    ): void;
   };
   readonly messages: {
     /** retain: true for the session, "deck" until the deck is replaced; a

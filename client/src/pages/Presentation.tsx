@@ -550,13 +550,16 @@ export default function Presentation() {
       // The slide shown leads: the ones either side render ahead at its size.
       focus: true,
       ahead: SLIDE_AHEAD,
+      // Where media goes, the page's placeholder is masked until the media
+      // is on screen, so it never flashes first; the page itself shows at once.
+      cover: plugins.host.pageCover(displaySlide),
       onPainted: () => {
         if (loadTimerRef.current?.pdf === pdf) loadTimerRef.current.timer.mark("paint");
       },
     });
     // The container comes and goes with the view (and card) that owns it:
     // render into whichever one is mounted now.
-  }, [pdf, displaySlide, currentCanvasEl, view.width, view.height, renderScale]);
+  }, [pdf, displaySlide, currentCanvasEl, view.width, view.height, renderScale, plugins.host]);
 
   // Mirror a local state change outward: always to other same-browser windows
   // (BroadcastChannel) and, for synced sessions, to the server (socket). The

@@ -466,6 +466,60 @@ export interface ShowOptions {
   focus?: boolean;
   /** Pages to render ahead, relative to this one, at this view's size. */
   ahead?: number[];
+  /** Parts of the page to mask in its background colour until `drawn`
+   *  settles: where plugins draw over it (PluginHost.pageCover), so its
+   *  placeholder doesn't show before they do. */
+  cover?: PageCover | null;
+}
+
+/** Parts of a page (page fractions) masked until `drawn` settles. */
+export interface PageCover {
+  rects: { x: number; y: number; w: number; h: number }[];
+  drawn: Promise<void>;
+}
+
+/**
+ * Mask parts of the page shown in `container` in the page's background
+ * colour (read off its top-left corner, which on a slide is almost always
+ * the background), until `cover.drawn` settles. Returns what takes them off.
+ */
+function maskCovered(container: HTMLElement, cover: PageCover): () => void {
+  const canvas = displayCanvas(container);
+  if (!canvas || !canvas.width || !canvas.height) return () => {};
+  let color: string;
+  try {
+    const [r, g, b] = canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data;
+    color = `rgb(${r}, ${g}, ${b})`;
+  } catch {
+    return () => {};
+  }
+  // Where the page is drawn in the container (object-fit: contain).
+  const cw = container.clientWidth;
+  const ch = container.clientHeight;
+  const scale = Math.min(cw / canvas.width, ch / canvas.height);
+  const pw = canvas.width * scale;
+  const ph = canvas.height * scale;
+  const left = (cw - pw) / 2;
+  const top = (ch - ph) / 2;
+  const masks = cover.rects.map((r) => {
+    const el = document.createElement("div");
+    Object.assign(el.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      background: color,
+      left: `${left + r.x * pw}px`,
+      top: `${top + r.y * ph}px`,
+      width: `${r.w * pw}px`,
+      height: `${r.h * ph}px`,
+    });
+    container.appendChild(el);
+    return el;
+  });
+  const remove = () => {
+    for (const el of masks) el.remove();
+  };
+  void cover.drawn.then(remove);
+  return remove;
 }
 
 /** The container's one canvas, created on first use. */
@@ -491,7 +545,10 @@ function paint(container: HTMLElement, source: HTMLCanvasElement, width: number,
     fresh.style.objectFit = "contain";
     fresh.style.display = "block";
     draw(fresh, source);
-    container.replaceChildren(fresh);
+    // Only the canvas is swapped: anything else in the container (a cover's
+    // masks) stays.
+    if (canvas) canvas.replaceWith(fresh);
+    else container.prepend(fresh);
     canvas = fresh;
   } else {
     draw(canvas, source);
@@ -522,16 +579,18 @@ export function showPage(
   container: HTMLElement,
   page: number,
   opts: RenderOptions,
-  { ifEmpty = false, onPainted, still = false, focus = false, ahead }: ShowOptions = {},
+  { ifEmpty = false, onPainted, still = false, focus = false, ahead, cover }: ShowOptions = {},
 ): () => void {
   if (ifEmpty && displayCanvas(container)?.dataset.painted !== undefined) return () => {};
   let stale = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const asked: [string, Waiter][] = [];
   let paintedOnce = false;
+  let unmask = () => {};
   const painted = () => {
     if (paintedOnce) return;
     paintedOnce = true;
+    if (cover) unmask = maskCovered(container, cover);
     onPainted?.();
   };
 
@@ -604,6 +663,8 @@ export function showPage(
   return () => {
     stale = true;
     clearTimeout(timer);
+    // Masks belong to this page: the next one brings its own.
+    unmask();
     for (const [key, w] of asked) renderer.forget(key, w);
   };
 }
