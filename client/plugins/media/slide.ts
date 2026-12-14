@@ -65,6 +65,9 @@ const BACK = 0.3;
  *  embed is someone else's player. */
 const preloadable = (p: Placement) => isHtml(p) || isVideo(p);
 
+/** Slide changes closer together than this (ms) are flipping through. */
+const FLIP_MS = 150;
+
 const AUDIO_CHOICES: { label: string; muted: boolean; target?: AudioTarget }[] = [
   { label: "Muted", muted: true },
   { label: "Presenter only", muted: false, target: "presenter" },
@@ -225,6 +228,15 @@ export function runSlide() {
     applyAudio();
     for (const item of items) update(item);
     buildAhead();
+    claimSteps();
+  };
+
+  /** Take the shown slide's media away, building nothing in its place (yet). */
+  const clearShown = () => {
+    if (layer) destroyLayer(layer);
+    layer = null;
+    items = [];
+    menuFor = null;
     claimSteps();
   };
 
@@ -593,10 +605,24 @@ export function runSlide() {
     }
   });
 
+  // Flipping through slides (a held arrow key): a slide passed in a moment
+  // never gets far enough to show its media, so what it is shown on waits
+  // for the deck to stop — what was on screen goes at once all the same.
+  let lastChange = -Infinity;
+  let settle: ReturnType<typeof setTimeout> | undefined;
   presio.slide.onChange(({ current }) => {
     if (current === slide) return;
     slide = current;
-    build();
+    const now = performance.now();
+    const flipping = now - lastChange < FLIP_MS;
+    lastChange = now;
+    clearTimeout(settle);
+    if (flipping && !ahead.has(slide)) {
+      clearShown();
+      settle = setTimeout(build, FLIP_MS);
+    } else {
+      build();
+    }
   });
 
   const load = async () => {
@@ -609,6 +635,7 @@ export function runSlide() {
     const prev = placements;
     placements = next;
     dropAhead();
+    clearTimeout(settle);
     build();
     release(prev);
   };

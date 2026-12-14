@@ -29,7 +29,8 @@ export function NextSlideCard({
     if (currentSlide < totalSlides) {
       // Same rule as the current slide: render at the container's real pixel
       // size so the preview isn't an upscaled fixed-size canvas on HiDPI.
-      return renderPageInto(el, pdf, currentSlide + 1, { targetWidth: width, targetHeight: height });
+      // And the one after, at this size, for the next press.
+      return renderPageInto(el, pdf, currentSlide + 1, { targetWidth: width, targetHeight: height }, { ahead: [1] });
     } else {
       el.innerHTML =
         '<div class="flex items-center justify-center h-full text-muted-foreground text-sm">End of presentation</div>';

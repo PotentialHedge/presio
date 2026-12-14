@@ -1,5 +1,6 @@
 import type { getDocument, PDFDocumentProxy, PDFPageProxy, PDFWorker } from "pdfjs-dist";
 import pdfWorker from "./pdfWorker.ts?worker&url";
+import { SlideRenderer, showPage, type RenderOptions, type ShowOptions } from "./slideRenderer";
 
 // pdf.js itself is loaded on first use, not at import: this module sits under
 // the home page, which would otherwise parse the whole library before it can
@@ -194,6 +195,15 @@ export async function attachmentNames(pdf: PDFDocumentProxy): Promise<string[]> 
 }
 
 /**
+ * Just the bytes a view shows. The worker copies attachments out before
+ * posting them (pdfWorkerReplies.ts); this is for one that didn't, so a
+ * cached attachment never holds a whole copy of the file.
+ */
+function ownBytes(content: Uint8Array): Uint8Array {
+  return content.buffer.byteLength > content.byteLength * 2 + 65536 ? content.slice() : content;
+}
+
+/**
  * Read a deck's attachments, bytes included: the document's own, then each
  * page's in page order.
  *
@@ -208,7 +218,7 @@ export async function readAttachments(pdf: PDFDocumentProxy): Promise<PdfAttachm
   const raw = await pdf.getAttachments();
   for (const [id, entry] of raw ?? []) {
     const content = entry.content ?? (await pdf.getAttachmentContent(id));
-    if (content) out.push({ filename: entry.filename ?? id, content });
+    if (content) out.push({ filename: entry.filename ?? id, content: ownBytes(content) });
   }
 
   for (const [i, { page, annotations }] of (await fileAnnotations(pdf)).entries()) {
@@ -216,8 +226,9 @@ export async function readAttachments(pdf: PDFDocumentProxy): Promise<PdfAttachm
     if (!annotations.length) continue;
     const viewport = page.getViewport({ scale: 1 });
     for (const ann of annotations) {
-      const content = await pdf.getAttachmentContent(ann.fileId);
-      if (!content) continue;
+      const raw = await pdf.getAttachmentContent(ann.fileId);
+      if (!raw) continue;
+      const content = ownBytes(raw);
       // The rect is in PDF user space (bottom-left origin); the viewport flips
       // it to the top-left origin plugins' layers use.
       const [rx1, ry1, rx2, ry2] = ann.rect as [number, number, number, number];
@@ -232,48 +243,6 @@ export async function readAttachments(pdf: PDFDocumentProxy): Promise<PdfAttachm
       out.push({ filename: ann.file?.filename ?? ann.fileId, content, page: n, rect });
     }
   }
-  return out;
-}
-
-// Cached *source* canvases, keyed by page+scale. These are never mounted in the
-// DOM: each renderPage() call returns a fresh copy (see below). A canvas is a
-// DOM node that can only live in one place, so handing the same cached element
-// to multiple consumers (thumbnails, next-slide preview, the main view) made
-// appending it in one spot yank it out of another — e.g. clicking a thumbnail
-// whose scale collided with the main view turned the thumbnail black.
-const pageCache = new Map<string, HTMLCanvasElement>();
-
-// Bound on the cached canvases' total area. Slides render at their exact
-// display size, so a drag-resize or a move between monitors leaves a trail of
-// full-screen canvases (a 4K slide is ~8 Mpx, 32 MB) that would otherwise
-// never be freed. Least recently used goes first; Map order is the recency.
-const PAGE_CACHE_MAX_PIXELS = 96_000_000;
-let pageCachePixels = 0;
-
-function cachePut(key: string, canvas: HTMLCanvasElement) {
-  pageCache.set(key, canvas);
-  pageCachePixels += canvas.width * canvas.height;
-  for (const [oldest, old] of pageCache) {
-    if (pageCachePixels <= PAGE_CACHE_MAX_PIXELS || oldest === key) break;
-    pageCache.delete(oldest);
-    pageCachePixels -= old.width * old.height;
-    // Release the backing store now rather than whenever GC gets to it.
-    old.width = old.height = 0;
-  }
-}
-
-// Which document pageCache currently holds renders for. Saving an edited deck
-// (a plugin's presio.deck.save) swaps in a new PDFDocumentProxy;
-// without this the next render of the same page+scale returned the *previous*
-// document's canvas.
-let pageCachePdf: PDFDocumentProxy | null = null;
-
-/** Blit a cached source canvas into a new, independently-mountable canvas. */
-function copyCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
-  const out = document.createElement("canvas");
-  out.width = source.width;
-  out.height = source.height;
-  out.getContext("2d")!.drawImage(source, 0, 0);
   return out;
 }
 
@@ -385,120 +354,63 @@ export async function loadLatestPdf(
   return loadPdfData(data);
 }
 
-// Cap the rendered canvas width (device pixels). The viewer is often the whole
-// point — a projector or a 5K panel — so this has to clear those: a 5K display
-// is 5120 device px, and a 4K one at DPR 2 asks for 7680. At 16:9 that is
-// ~38 Mpx, well inside every desktop browser's canvas area limit. Small-screen
-// devices never come near it (an iPad Pro is 2732 device px wide), so the
-// tighter limits on mobile Safari are not in play.
-const MAX_CANVAS_WIDTH = 8192;
+export type { RenderOptions, ShowOptions } from "./slideRenderer";
+export { STILL_WIDTH } from "./slideRenderer";
 
-export interface RenderOptions {
-  // Fixed scale multiplier (used for thumbnails / previews).
-  scale?: number;
-  // Desired output width in device pixels. When set, the scale is derived so
-  // the canvas matches the display resolution and stays crisp. Takes
-  // precedence over `scale`.
-  targetWidth?: number;
-  // With targetWidth: the height of the box the page is shown in, device
-  // pixels. The page is fitted inside both, the way object-fit: contain shows
-  // it, so a letterboxed slide's canvas is drawn 1:1 instead of shrunk.
-  targetHeight?: number;
+/** What a slide view renders ahead, relative to the slide it shows: the next
+ *  press, the previous one, and the one after next. */
+export const SLIDE_AHEAD = [1, -1, 2];
+
+/**
+ * The renderer of the document on screen. One at a time: a different
+ * document (a deck replaced, a plugin's presio.deck.save) drops everything the
+ * last one rendered, or the next render of the same page and size would show
+ * the previous document's.
+ */
+let active: SlideRenderer | null = null;
+function rendererFor(pdf: PDFDocumentProxy): SlideRenderer {
+  if (active?.pdf !== pdf) {
+    active?.dispose();
+    active = new SlideRenderer(pdf, () => firstPaint(pdf).resolve());
+  }
+  return active;
 }
 
+/** A page rendered at this size, as a canvas of the caller's own. */
 export async function renderPage(
   pdf: PDFDocumentProxy,
   pageNum: number,
   opts: number | RenderOptions = {}
 ): Promise<HTMLCanvasElement> {
   const options: RenderOptions = typeof opts === "number" ? { scale: opts } : opts;
-
-  // A different document invalidates every cached canvas.
-  if (pageCachePdf !== pdf) {
-    pageCache.clear();
-    pageCachePixels = 0;
-    pageCachePdf = pdf;
-  }
-
-  const page = await pdf.getPage(pageNum);
-  const base = page.getViewport({ scale: 1 });
-
-  let scale: number;
-  if (options.targetWidth) {
-    // Exactly the displayed size, not rounded up to a coarser step: any
-    // overshoot gets resampled down on screen, and that resampling is what
-    // blurs text. Resize churn is held off by the callers' own thresholds.
-    const width = Math.min(options.targetWidth, MAX_CANVAS_WIDTH);
-    scale = width / base.width;
-    if (options.targetHeight) scale = Math.min(scale, options.targetHeight / base.height);
-  } else {
-    scale = options.scale ?? 2;
-  }
-  scale = Math.max(0.25, scale);
-
-  const key = `${pageNum}-${scale}`;
-  const cached = pageCache.get(key);
-  if (cached) {
-    // Most recently used again.
-    pageCache.delete(key);
-    pageCache.set(key, cached);
-    return copyCanvas(cached);
-  }
-
-  const viewport = page.getViewport({ scale });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
-
-  await page.render({
-    canvasContext: canvas.getContext("2d")!,
-    canvas,
-    viewport,
-  }).promise;
-  firstPaint(pdf).resolve();
-
-  cachePut(key, canvas);
-  return copyCanvas(canvas);
+  const source = await rendererFor(pdf).render(pageNum, options);
+  // A copy: the cached one is drawn from again, and a canvas mounted in one
+  // place can't be in another.
+  const out = document.createElement("canvas");
+  out.width = source.width;
+  out.height = source.height;
+  out.getContext("2d")!.drawImage(source, 0, 0);
+  return out;
 }
 
 export function clearCache() {
-  pageCache.clear();
-  pageCachePixels = 0;
-  pageCachePdf = null;
+  active?.dispose();
+  active = null;
 }
 
 /**
  * Renders a page and shows it in `container`, fitted the way object-fit:
- * contain shows it. Renders resolve out of order (cache hits are near-instant,
- * fresh ones aren't), so call the returned function when the result is no
- * longer wanted — a late one is then dropped instead of covering a newer page.
- * With `ifEmpty`, a container that already shows something is left alone.
- * A page that fails to render leaves the container as it was.
+ * contain shows it (see showPage). Call the returned function when the result
+ * is no longer wanted — a late one is then dropped instead of covering a newer
+ * page. With `ifEmpty`, a container that already shows something is left
+ * alone. A page that fails to render leaves the container as it was.
  */
 export function renderPageInto(
   container: HTMLElement,
   pdf: PDFDocumentProxy,
   pageNum: number,
   opts: RenderOptions,
-  { ifEmpty = false, onPainted }: { ifEmpty?: boolean; onPainted?: () => void } = {},
+  show: ShowOptions = {},
 ): () => void {
-  let stale = false;
-  renderPage(pdf, pageNum, opts)
-    .then((canvas) => {
-      if (stale || (ifEmpty && container.childElementCount > 0)) return;
-      container.innerHTML = "";
-      canvas.style.width = "100%";
-      canvas.style.height = "100%";
-      canvas.style.objectFit = "contain";
-      container.appendChild(canvas);
-      onPainted?.();
-    })
-    .catch((err) => {
-      // A destroyed document (the deck was just swapped) rejects every render
-      // still in flight; nothing to show for those.
-      if (!stale) console.warn(`Couldn't render page ${pageNum}:`, err);
-    });
-  return () => {
-    stale = true;
-  };
+  return showPage(rendererFor(pdf), container, pageNum, opts, show);
 }

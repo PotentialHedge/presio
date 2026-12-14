@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, GalleryHorizontalEnd, NotebookText, TriangleAlert } from "lucide-react";
-import { clearCache, destroyPdf, loadPdfData, renderPageInto } from "@/lib/pdf";
+import { clearCache, destroyPdf, loadPdfData, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
 import { loadDeckExtras, makeDeck, type Deck } from "@/lib/deck";
 import { inspectAttachments } from "@/lib/inspectAttachments";
 import { DEFAULT_KEYMAP, isEditableTarget, matchesBinding } from "@/lib/keymap";
@@ -169,7 +169,7 @@ export function PreviewApp() {
   const size = useRenderTargetSize(canvasEl, !!deck);
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
-    return renderPageInto(canvasEl, deck.pdf, current, { targetWidth: size.width, targetHeight: size.height });
+    return renderPageInto(canvasEl, deck.pdf, current, { targetWidth: size.width, targetHeight: size.height }, { focus: true, ahead: SLIDE_AHEAD });
   }, [deck, current, canvasEl, size.width, size.height]);
 
   const panels = plugins.flatMap((plugin) => plugin.manifest.contributes.panels.map((panel) => ({ plugin, panel })));

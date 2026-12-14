@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { loadPdf, loadPdfData, freshPdfUrl, loadLatestPdf, renderPageInto, clearCache, destroyPdf, preloadPdf, isTransient } from "@/lib/pdf";
+import { loadPdf, loadPdfData, freshPdfUrl, loadLatestPdf, renderPageInto, clearCache, destroyPdf, preloadPdf, isTransient, SLIDE_AHEAD } from "@/lib/pdf";
 import { makeDeck, loadDeckExtras, type DeckExtras } from "@/lib/deck";
 import { useRenderTargetSize } from "@/hooks/useRenderTargetSize";
 import { useElementRef } from "@/hooks/useElementRef";
@@ -547,6 +547,9 @@ export default function Presentation() {
     // A rapid slide change could otherwise leave a stale page on screen —
     // with plugins' layers already showing the new slide over it.
     return renderPageInto(container, pdf, displaySlide, { targetWidth: view.width * renderScale, targetHeight: view.height * renderScale }, {
+      // The slide shown leads: the ones either side render ahead at its size.
+      focus: true,
+      ahead: SLIDE_AHEAD,
       onPainted: () => {
         if (loadTimerRef.current?.pdf === pdf) loadTimerRef.current.timer.mark("paint");
       },
