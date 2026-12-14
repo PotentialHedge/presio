@@ -503,10 +503,9 @@
     return Array.prototype.slice.call(D.querySelectorAll("video, audio"));
   }
   function holdMedia() {
-    held = mediaElements().filter(function (m) {
-      return !m.paused;
-    });
-    held.forEach(function (m) {
+    mediaElements().forEach(function (m) {
+      if (m.paused) return;
+      if (held.indexOf(m) < 0) held.push(m);
       m.pause();
     });
   }
@@ -517,6 +516,19 @@
     });
     held = [];
   }
+  // Nothing plays while the clock is stopped: one starting then (autoplay
+  // once it has loaded, or once its frame shows) waits for the clock with
+  // the rest, so play starts every one of them.
+  D.addEventListener(
+    "play",
+    function (e) {
+      var m = e.target;
+      if (clock.playing || pendingReload || !(m instanceof W.HTMLMediaElement)) return;
+      if (held.indexOf(m) < 0) held.push(m);
+      m.pause();
+    },
+    true
+  );
   function applyMute() {
     mediaElements().forEach(function (m) {
       if (muted) m.muted = true;
@@ -611,7 +623,10 @@
     if (delta) {
       mediaElements().forEach(function (m) {
         try {
-          m.currentTime = Math.max(0, m.currentTime + delta);
+          var to = Math.max(0, m.currentTime + delta);
+          // A looping one comes round again rather than stopping at its end.
+          if (m.loop && m.duration > 0 && isFinite(m.duration)) to %= m.duration;
+          m.currentTime = to;
         } catch (e) { /* not seekable */ }
       });
     }
