@@ -111,6 +111,9 @@ export const CAPABILITIES = [
   /** Steps of a plugin's own on the current slide, taken by the presenter's
    *  next / previous before the deck moves (presio.slide.setSteps). */
   "steps",
+  /** Where a "slide" surface draws over the page, masked on a new page
+   *  until it has drawn it (presio.slide.setCovers). */
+  "covers",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
