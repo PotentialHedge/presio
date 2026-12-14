@@ -256,19 +256,18 @@ export function runSlide() {
     ahead.clear();
   };
 
-  /** Act on the presenter's latest command, once per command. Before there
-   *  is one for this slide, viewers start autoplay media themselves; so does
-   *  everyone with an autoplay HTML animation, which plays alongside the
-   *  slide's other media rather than taking turns with it. A viewer running
-   *  an animation themselves takes no commands for it. */
+  /** Act on the presenter's latest command, once per command. Every
+   *  autoplay item starts by itself when its slide comes up, on every screen
+   *  (two autoplay videos side by side both play), unless a command for it
+   *  came first. A viewer running an animation themselves takes no commands
+   *  for it. */
   const applyState = () => {
     const current = state?.slide === slide ? state : null;
     for (const item of items) {
       const own = !presenter && independent(item.p);
       const forItem = !own && current && current.id === item.p.id ? current : null;
       if (!forItem) {
-        const start = !presenter || isHtml(item.p);
-        if (start && item.p.autoplay && item.applied === 0 && (!current || current.id === null || isHtml(item.p))) {
+        if (item.p.autoplay && item.applied === 0) {
           item.applied = -1;
           item.player.autostart();
           if (keyframesOf(item).length) item.player.hold?.(keyframesOf(item)[0]);
