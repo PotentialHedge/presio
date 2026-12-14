@@ -68,6 +68,9 @@ export interface Player {
   seek?(t: number): void;
   /** Stop at `t` (s) when playing reaches it; null: play on. */
   hold?(t: number | null): void;
+  /** Settles once it has drawn a frame since this was called (a player in
+   *  a frame of its own, which draws nothing while out of sight). */
+  drawn?(): Promise<void>;
   /** The moment it will stop at, if any. */
   readonly holdAt?: number | null;
   /** HTML animations: the keyframes the page itself declares. */

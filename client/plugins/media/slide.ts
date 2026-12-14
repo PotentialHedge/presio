@@ -451,13 +451,20 @@ export function runSlide() {
   const settleDrawn = () => {
     drawnWaiters = drawnWaiters.filter((check) => !check());
   };
-  /** Settles once slide `s` shows its media (or the deck has moved on). */
+  /** Settles once slide `s` shows its media (or the deck has moved on):
+   *  every item ready, and those in frames of their own (animations) have
+   *  drawn since they came into sight — one loaded ahead, out of sight,
+   *  shows nothing for a frame or two after it does. */
   const drawn = (s: number) =>
     new Promise<void>((resolve) => {
       const check = () => {
-        const done = slide !== s || (layer?.slide === s && items.every((i) => i.player.ready));
-        if (done) resolve();
-        return done;
+        if (slide !== s) {
+          resolve();
+          return true;
+        }
+        if (layer?.slide !== s || !items.every((i) => i.player.ready)) return false;
+        void Promise.all(items.map((i) => i.player.drawn?.())).then(() => resolve());
+        return true;
       };
       if (!check()) drawnWaiters.push(check);
     });

@@ -779,6 +779,14 @@
       seek(Number(m.t) * 1000, m.state === undefined ? null : m.state);
     } else if (m.cmd === "snapshot") {
       snapshotAt(m.t, Number(m.scale) || 1);
+    } else if (m.cmd === "drawn") {
+      // Answered once this page has drawn a frame since it was asked: a
+      // frame out of sight doesn't draw, so it says when one has shown.
+      realRaf(function () {
+        realRaf(function () {
+          post({ type: "drawn", id: m.id });
+        });
+      });
     }
   });
 

@@ -40,7 +40,8 @@ type FromFrame =
   | { type: "key"; key: string }
   | { type: "syncViewers"; state?: PageState }
   | { type: "state"; state: PageState }
-  | { type: "reload" };
+  | { type: "reload" }
+  | { type: "drawn"; id: number };
 
 /** Keyframes from the page: untrusted, so numbers only, ascending, apart. */
 function cleanKeyframes(value: unknown): number[] {
@@ -144,6 +145,10 @@ export class HtmlPlayer implements Player {
         this.keyframes = cleanKeyframes(m.times);
         this.hooks.changed();
         break;
+      case "drawn":
+        this.drawnWaiters.get(m.id)?.();
+        this.drawnWaiters.delete(m.id);
+        break;
       case "held":
         // It stopped at its keyframe: for viewers, as if the presenter paused.
         this.holdT = null;
@@ -178,6 +183,21 @@ export class HtmlPlayer implements Player {
         break;
     }
   };
+
+  private drawnWaiters = new Map<number, () => void>();
+  private drawnSeq = 0;
+
+  /** Settles once the page has drawn a frame since this was called. A page
+   *  that loaded out of sight (built ahead) draws nothing until it shows,
+   *  and the frame it was in shows empty until then. */
+  drawn(): Promise<void> {
+    if (!this.ready) return Promise.resolve();
+    const id = ++this.drawnSeq;
+    return new Promise((resolve) => {
+      this.drawnWaiters.set(id, resolve);
+      this.send({ cmd: "drawn", id });
+    });
+  }
 
   /** Give the keyboard back to the deck after a click on the frame's
    *  controls, so its shortcuts (k, r, the arrows) work again. */
@@ -321,6 +341,8 @@ export class HtmlPlayer implements Player {
   }
 
   destroy() {
+    for (const resolve of this.drawnWaiters.values()) resolve();
+    this.drawnWaiters.clear();
     window.removeEventListener("message", this.onMessage);
     this.iframe.srcdoc = "";
     this.iframe.remove();
