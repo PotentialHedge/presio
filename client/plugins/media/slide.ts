@@ -68,6 +68,9 @@ const BACK = 0.3;
  *  embed is someone else's player. */
 const preloadable = (p: Placement) => isHtml(p) || isVideo(p);
 
+/** Slide changes closer together than this (ms) are flipping through. */
+const FLIP_MS = 150;
+
 const AUDIO_CHOICES: { label: string; muted: boolean; target?: AudioTarget }[] = [
   { label: "Muted", muted: true },
   { label: "Presenter only", muted: false, target: "presenter" },
@@ -233,6 +236,15 @@ export function runSlide() {
     applyAudio();
     for (const item of items) update(item);
     buildAhead();
+    claimSteps();
+  };
+
+  /** Take the shown slide's media away, building nothing in its place (yet). */
+  const clearShown = () => {
+    if (layer) destroyLayer(layer);
+    layer = null;
+    items = [];
+    menuFor = null;
     claimSteps();
   };
 
@@ -431,9 +443,29 @@ export function runSlide() {
 
   // --- Redraw one item, and what of the page this frame takes input on ---
 
+  // Waiting to say a slide is drawn (presio.slide.setCovers): until then
+  // Presio masks the PDF's placeholder and keeps this frame out of sight, so
+  // a slide reached before its media has loaded shows neither the
+  // placeholder nor a poster that isn't the media's first frame.
+  let drawnWaiters: (() => boolean)[] = [];
+  const settleDrawn = () => {
+    drawnWaiters = drawnWaiters.filter((check) => !check());
+  };
+  /** Settles once slide `s` shows its media (or the deck has moved on). */
+  const drawn = (s: number) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        const done = slide !== s || (layer?.slide === s && items.every((i) => i.player.ready));
+        if (done) resolve();
+        return done;
+      };
+      if (!check()) drawnWaiters.push(check);
+    });
+
   const update = (item: Item) => {
     if (!live(item)) return;
     item.el.classList.toggle("ready", item.player.ready);
+    if (drawnWaiters.length) settleDrawn();
     if (item.player.ready) item.el.querySelector(":scope > .loading")?.remove();
     if (item.player.ready && item.poster) {
       item.poster.remove();
@@ -600,10 +632,25 @@ export function runSlide() {
     }
   });
 
+  // Flipping through slides (a held arrow key): a slide passed in a moment
+  // never gets far enough to show its media, so what it is shown on waits
+  // for the deck to stop — what was on screen goes at once all the same.
+  let lastChange = -Infinity;
+  let settle: ReturnType<typeof setTimeout> | undefined;
   presio.slide.onChange(({ current }) => {
     if (current === slide) return;
     slide = current;
-    build();
+    const now = performance.now();
+    const flipping = now - lastChange < FLIP_MS;
+    lastChange = now;
+    clearTimeout(settle);
+    if (flipping && !ahead.has(slide)) {
+      clearShown();
+      settle = setTimeout(build, FLIP_MS);
+    } else {
+      build();
+    }
+    settleDrawn();
   });
 
   const load = async () => {
@@ -618,9 +665,13 @@ export function runSlide() {
     // Where media goes, a new page's placeholder stays masked until the
     // media is drawn, so it never shows on its own first.
     if (presio.supports("covers")) {
-      presio.slide.setCovers([...placements.values()].flat().map(({ slide: s, x, y, w, h }) => ({ slide: s, x, y, w, h })));
+      presio.slide.setCovers(
+        [...placements.values()].flat().map(({ slide: s, x, y, w, h }) => ({ slide: s, x, y, w, h })),
+        drawn,
+      );
     }
     dropAhead();
+    clearTimeout(settle);
     build();
     release(prev);
   };

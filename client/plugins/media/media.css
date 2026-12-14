@@ -6,7 +6,9 @@ body { font: 13px/1.2 system-ui, -apple-system, sans-serif; }
 .item { position: absolute; }
 .item > .poster, .player { position: absolute; inset: 0; width: 100%; height: 100%; }
 .poster { object-fit: cover; pointer-events: none; user-select: none; }
-.player { overflow: hidden; opacity: 0; transition: opacity .2s; }
+/* No fade in: the poster goes as the player shows, so a fade would let the
+   PDF's placeholder through for its length. */
+.player { overflow: hidden; opacity: 0; }
 .ready > .player { opacity: 1; }
 .player video, .player img, .player iframe { display: block; width: 100%; height: 100%; border: 0; object-fit: cover; }
 .player img { user-select: none; }

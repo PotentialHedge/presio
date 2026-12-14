@@ -12,8 +12,9 @@
 
 import { parseRect, type Conn, type MethodTable, type SlidePage } from "./types";
 
-/** The longest a covered part stays masked (ms). */
-export const COVER_MASK_MS = 400;
+/** The longest a covered part stays masked, and its frame out of sight
+ *  (ms): an animation reached before it has loaded can take this long. */
+export const COVER_MASK_MS = 600;
 
 /** What masks a new page until the plugins covering it have drawn it. */
 export interface PageCover {
@@ -43,7 +44,10 @@ export class Covers {
           bySlide.set(slide, [...(bySlide.get(slide) ?? []), rect]);
         }
         if (bySlide.size) this.covers.set(conn, bySlide);
-        else this.covers.delete(conn);
+        else {
+          this.covers.delete(conn);
+          this.release(conn);
+        }
         this.check();
         return null;
       },
@@ -51,6 +55,7 @@ export class Covers {
     "slide.shown": {
       handler: (conn, p) => {
         if (typeof p.current === "number") this.shown.set(conn, p.current);
+        if (this.held.get(conn)?.slide === p.current) this.release(conn);
         this.check();
         return null;
       },
@@ -67,8 +72,37 @@ export class Covers {
     return out;
   }
 
+  /** By frame: the slide it's kept out of sight until it has drawn. */
+  private held = new Map<Conn, { slide: number; timer: ReturnType<typeof setTimeout> }>();
+
+  /** Keep frames that haven't drawn `slide` out of sight until they have
+   *  (COVER_MASK_MS at most): whatever they still show is another slide's,
+   *  over a page that has already changed. */
+  private hold(slide: number) {
+    for (const conn of this.covers.keys()) {
+      const was = this.held.get(conn);
+      if (was) clearTimeout(was.timer);
+      if (this.shown.get(conn) === slide) {
+        if (was) this.release(conn);
+        continue;
+      }
+      const timer = setTimeout(() => this.release(conn), COVER_MASK_MS);
+      this.held.set(conn, { slide, timer });
+      if (!was) conn.onHeld?.(true);
+    }
+  }
+
+  private release(conn: Conn) {
+    const was = this.held.get(conn);
+    if (!was) return;
+    clearTimeout(was.timer);
+    this.held.delete(conn);
+    conn.onHeld?.(false);
+  }
+
   /** The mask for a new page of `slide`; null when nothing waits to cover it. */
   cover(slide: number): PageCover | null {
+    this.hold(slide);
     const rects = this.pending(slide);
     if (!rects.length) return null;
     const drawn = new Promise<void>((resolve) => {
@@ -87,6 +121,7 @@ export class Covers {
   }
 
   drop(conn: Conn) {
+    this.release(conn);
     this.covers.delete(conn);
     this.shown.delete(conn);
     this.check();

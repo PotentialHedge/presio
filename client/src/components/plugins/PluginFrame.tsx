@@ -106,6 +106,12 @@ export function PluginFrame({
           onInteractive: (v) => hooksRef.current.onInteractiveChange?.(v),
           onReady: () => hooksRef.current.onReady?.(frame),
           onContentSize: (h) => hooksRef.current.onContentSize?.(h),
+          // Straight on the element, not through React: it has to take
+          // effect in the frame the page changes in. Opacity, not
+          // visibility, so its media keeps playing meanwhile.
+          onHeld: (held) => {
+            frame.style.opacity = held ? "0" : "";
+          },
         },
         panel
       );

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
-import { clearCache, destroyPdf, loadPdf, renderPage, renderPageInto } from "@/lib/pdf";
+import { clearCache, destroyPdf, loadPdf, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
 import { loadDeckExtras, makeDeck, type Deck } from "@/lib/deck";
 import { fetchHandout, type HandoutInfo } from "@/lib/handouts";
 import { appOrigin } from "@/lib/origins";
@@ -227,16 +227,14 @@ export default function Handout() {
   useEffect(() => {
     if (!deck || !canvasEl || !size.width) return;
     const opts = { targetWidth: size.width, targetHeight: size.height };
-    // Where media goes, the placeholder is masked until the media shows.
-    const stop = renderPageInto(canvasEl, deck.pdf, current, opts, { cover: host.pageCover(current) });
-    // The next page drawn ahead, so paging on shows it at once — a moment
-    // later, so drawing it never holds up this slide's own change.
-    const ahead =
-      current < deck.totalSlides ? setTimeout(() => void renderPage(deck.pdf, current + 1, opts).catch(() => {}), 120) : undefined;
-    return () => {
-      stop();
-      clearTimeout(ahead);
-    };
+    return renderPageInto(canvasEl, deck.pdf, current, opts, {
+      // The slides either side render ahead at this size, so paging shows
+      // them at once.
+      focus: true,
+      ahead: SLIDE_AHEAD,
+      // Where media goes, the placeholder is masked until the media shows.
+      cover: host.pageCover(current),
+    });
   }, [deck, current, canvasEl, size.width, size.height, host]);
 
   const { busy: downloading, download } = useDeckDownload(

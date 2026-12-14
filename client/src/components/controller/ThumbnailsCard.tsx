@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { renderPageInto } from "@/lib/pdf";
+import { renderPageInto, STILL_WIDTH } from "@/lib/pdf";
 import type { Deck } from "@/lib/deck";
 import { SlideLayers } from "@/components/plugins/SlideLayers";
 import { PluginThumbnailMenuItems } from "@/components/plugins/PresenterPlugins";
@@ -78,7 +78,9 @@ export function ThumbnailsCard({
           // deck half the size of a wide one and upscales on HiDPI either way.
           const el = entry.target as HTMLDivElement;
           const targetWidth = Math.round(tileWidth * (window.devicePixelRatio || 1));
-          renderPageInto(el, pdf, pageNum, { targetWidth }, { ifEmpty: true });
+          // The page's still when that's sharp enough here: made in the
+          // background anyway, and the slide views' stand-in.
+          renderPageInto(el, pdf, pageNum, { targetWidth }, { ifEmpty: true, still: targetWidth <= STILL_WIDTH * 1.5 });
           observer.unobserve(entry.target);
         });
       },
