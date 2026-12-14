@@ -10,7 +10,8 @@ import { authEnabled } from "@/lib/authMode";
 
 // Share overlay shared by desktop and mobile. For a local (not-yet-synced)
 // session it prompts the presenter to sync online; otherwise it shows the QR
-// code and the viewer/controller links.
+// code and the viewer/controller links. Either way, below: the handout link,
+// for people to page through the deck on their own.
 export function ShareDialog({
   id,
   viewerUrl,
@@ -32,6 +33,7 @@ export function ShareDialog({
   onLogin,
   onSync,
   onClose,
+  handout,
   maxWidth = "max-w-[50%]",
 }: {
   id: string;
@@ -55,6 +57,8 @@ export function ShareDialog({
   onLogin: () => void;
   onSync: () => void;
   onClose: () => void;
+  /** The handout link (components/HandoutLinkField): for local decks too. */
+  handout?: React.ReactNode;
   maxWidth?: string;
 }) {
   return (
@@ -102,7 +106,7 @@ export function ShareDialog({
           />
         </>
       )}
-      <br />
+      {handout && <div className="border-t pt-4 mt-2">{handout}</div>}
       <br />
       <Button className="w-full" variant="ghost" onClick={onClose}>
         Close

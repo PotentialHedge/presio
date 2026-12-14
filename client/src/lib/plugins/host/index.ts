@@ -212,7 +212,8 @@ export class PluginHost implements HostCore {
       prev.theme !== next.theme ||
       prev.session.id !== next.session.id ||
       prev.session.local !== next.session.local ||
-      prev.session.joinUrl !== next.session.joinUrl;
+      prev.session.joinUrl !== next.session.joinUrl ||
+      prev.session.solo !== next.session.solo;
     if (prev.slide.current !== next.slide.current) this.steps.clear();
     for (const conn of this.conns) {
       if (otherChanged) this.emit(conn, "context.change", { context: this.frameContext(conn.plugin, conn.surface, conn.panel) });

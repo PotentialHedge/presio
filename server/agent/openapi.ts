@@ -157,6 +157,92 @@ export function buildOpenApi(base: string) {
           },
         },
       },
+      "/api/handouts": {
+        post: {
+          summary: "Create a handout: a short link anyone opens to page through the deck alone (BASE/h/<id>)",
+          operationId: "createHandout",
+          description: "Requires Authorization: Bearer <login JWT> (at most 10 live per account); not available in local mode. Kept 30 days.",
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["pdf"],
+                  properties: {
+                    pdf: { type: "string", format: "binary" },
+                    filename: { type: "string" },
+                    plugins: { type: "string", description: "JSON: { plugins: [{ id, url, hash, manifest }], settings }" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Created",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      ownerToken: { type: "string", description: "Send as x-handout-token to update or delete it" },
+                      totalSlides: { type: "integer" },
+                      expiresAt: { type: "string", format: "date-time" },
+                    },
+                  },
+                },
+              },
+            },
+            "401": { description: "Not signed in" },
+            "403": { description: "Too many live handouts, or local mode (no accounts)" },
+          },
+        },
+      },
+      "/api/handouts/{id}": {
+        get: {
+          summary: "A handout's deck and plugins",
+          operationId: "getHandout",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "{ id, filename, totalSlides, pdfUrl, plugins, expiresAt }" },
+            "404": { description: "Unknown or expired" },
+          },
+        },
+        delete: {
+          summary: "Take a handout down",
+          operationId: "deleteHandout",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "x-handout-token", in: "header", required: false, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "Deleted" }, "403": { description: "Not the owner" } },
+        },
+      },
+      "/api/handouts/{id}/pdf": {
+        post: {
+          summary: "Replace a handout's deck, same link (the 30 days start over)",
+          operationId: "updateHandout",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "x-handout-token", in: "header", required: false, schema: { type: "string" } },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  required: ["pdf"],
+                  properties: { pdf: { type: "string", format: "binary" }, filename: { type: "string" }, plugins: { type: "string" } },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "{ id, totalSlides, expiresAt }" }, "403": { description: "Not the owner" } },
+        },
+      },
       "/api/sessions/{id}/handoff": {
         get: {
           summary: "Download staged handoff PDF",

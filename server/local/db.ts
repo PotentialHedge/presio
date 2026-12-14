@@ -1,4 +1,4 @@
-// SQLite-backed replacement for the `sessions` + `newsletter_signups` tables
+// SQLite-backed replacement for the `sessions`, `handouts` + `newsletter_signups` tables
 // dbschema.sql creates in Postgres. Timestamps are stored as
 // strftime('%Y-%m-%dT%H:%M:%fZ', ...) so they're byte-identical in format to
 // JS's Date#toISOString() — the route code compares expires_at against
@@ -46,6 +46,22 @@ const MIGRATIONS: string[] = [
     email text primary key,
     created_at text not null default (${NOW})
   );
+  `,
+  // 2 — handouts: decks shared by link to page through alone (routes/handouts.ts).
+  `
+  create table if not exists handouts (
+    id text primary key,
+    pdf_path text not null default '',
+    filename text not null,
+    total_slides integer not null,
+    plugins text not null default '{}',
+    owner_token text not null,
+    user_id text,
+    created_at text not null default (${NOW}),
+    expires_at text not null
+  );
+
+  create index if not exists idx_handouts_expires_at on handouts (expires_at);
   `,
 ];
 

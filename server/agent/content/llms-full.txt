@@ -79,6 +79,10 @@ Tools:
 
 If you are a chat assistant with no shell/HTTP tools and Presio is not among your connectors, ask your user to add it once (Claude: Settings → Connectors → Add custom connector → `BASE/mcp`; ChatGPT: Settings → Connectors, developer mode), then retry.
 
+## Share a deck to read alone (handout)
+
+`POST /api/handouts` (multipart `pdf`) returns `{ id, ownerToken }`: `BASE/h/<id>` opens the deck for anyone to page through on their own (no presenter), with Download PDF and Open in Presio. Kept 30 days. Requires the user's login JWT (not available in local mode). Details: `BASE/api.md`.
+
 ## Build a plugin
 
 Asked to "build a Presio plugin that …"? Read BASE/plugins.md and follow its "Build one" steps: a public `presio-<name>` GitHub repo from the template at BASE/plugins/template/, the checker (`node check.mjs` from BASE/plugins/check.mjs), a `v0.1.0` tag, then open `BASE/?plugins=<owner>/<name>@v0.1.0`. API types: BASE/sdk/v1/presio.d.ts.

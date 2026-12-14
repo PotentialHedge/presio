@@ -20,6 +20,7 @@ import { registerLanAddressRoute } from "./routes/lanAddress.js";
 import { registerAgentDocRoutes } from "./routes/agentDocs.js";
 import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
+import { registerHandoutRoutes } from "./routes/handouts.js";
 import type { SocketState } from "./socket/index.js";
 import { APP_VERSION } from "./version.js";
 
@@ -142,6 +143,7 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
   registerAgentDocRoutes(app);
 
   registerSessionRoutes(app, { supabase, io, socketState });
+  registerHandoutRoutes(app, supabase);
   if (socketState) {
     socketState.history.setBucket(supabase.storage.from("presentations") as unknown as HistoryBucket);
     registerHistoryRoutes(app, { supabase, history: socketState.history });
@@ -257,7 +259,8 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
     const attr = (v: string) => v.replace(/[<>"&]/g, "");
     tags += `\n  <meta name="presio-app-origin" content="${attr(origins.app)}" />`;
     if (origins.viewer) tags += `\n  <meta name="presio-viewer-origin" content="${attr(origins.viewer)}" />`;
-    if (origins.onViewer) res.setHeader("X-Robots-Tag", "noindex");
+    // Handouts are someone's slides, shared by link: not for search either.
+    if (origins.onViewer || req.path.startsWith("/h/")) res.setHeader("X-Robots-Tag", "noindex");
     const mirror = MD_MIRRORS[req.path];
     if (mirror) tags += `\n  <link rel="alternate" type="text/markdown" href="${base}${mirror}" />`;
     res.setHeader("Content-Type", "text/html; charset=utf-8");

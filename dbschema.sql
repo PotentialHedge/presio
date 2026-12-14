@@ -46,6 +46,26 @@ alter table sessions enable row level security;
 -- Index for cleanup query
 create index if not exists idx_sessions_expires_at on sessions (expires_at);
 
+-- Handouts: a deck shared by link for anyone to page through on their own, with
+-- no presenter (server/routes/handouts.ts). `plugins` is a JSON snapshot of the
+-- plugins it runs and their settings. Expired rows keep their id (pdf_path is
+-- cleared and the PDF removed) so a short link isn't reissued. Server-only, like
+-- sessions: RLS with no policies keeps PostgREST clients out.
+create table if not exists handouts (
+  id text primary key,
+  pdf_path text not null default '',
+  filename text not null,
+  total_slides integer not null,
+  plugins text not null default '{}',
+  owner_token text not null,
+  user_id uuid references auth.users,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+alter table handouts enable row level security;
+create index if not exists idx_handouts_expires_at on handouts (expires_at);
+create index if not exists idx_handouts_user_id on handouts (user_id);
+
 -- Email list signups collected from the in-app prompt. Only the server (service
 -- role) touches this table; RLS with no policies keeps PostgREST clients out.
 create table if not exists newsletter_signups (

@@ -93,7 +93,9 @@ export class Messages {
           plugin: conn.plugin.id,
           type: p.type,
           payload: p.payload ?? null,
-          retain: role === "presenter" && (p.retain === true || p.retain === "deck") ? p.retain : false,
+          // A solo device (a handout: no presenter) keeps its own, for its
+          // frames that mount later.
+          retain: (role === "presenter" || this.core.ctx.session.solo) && (p.retain === true || p.retain === "deck") ? p.retain : false,
           volatile: p.volatile === true,
           from: role,
         };

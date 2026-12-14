@@ -93,9 +93,10 @@ export function parseTime(v: unknown): TimeMessage | null {
 }
 
 /** Whether media is silent on this device. A local deck's viewer window is on
- *  the presenter's own machine, so there only the presenter's plays. */
+ *  the presenter's own machine, so there only the presenter's plays. A solo
+ *  device (a handout) is its own presenter. */
 export function mutedHere(audio: AudioState): boolean {
-  const presenter = presio.role === "presenter";
+  const presenter = presio.role === "presenter" || !!presio.session.solo;
   if (audio.muted) return true;
   if (!presenter && presio.session.local) return true;
   if (audio.target === "both") return false;

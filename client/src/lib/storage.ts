@@ -50,6 +50,8 @@ export const viewerOpenedKey = (id: string) => `presio_viewer_opened_${id}`;
 /** The slide a local deck's controller is on, so a reload stays there. (A
  *  synced deck's is on the server.) */
 export const slideKey = (id: string) => `presio_slide_${id}`;
+/** The handout link made from a deck here: { id, ownerToken, expiresAt } (lib/handouts.ts). */
+export const handoutKey = (id: string) => `presio_handout_${id}`;
 
 /** Read and JSON-parse a value, returning `fallback` if absent or malformed. */
 export function lsGet<T>(key: string, fallback: T): T {
@@ -106,7 +108,7 @@ export function lsRemove(key: string): void {
  *  reappearing, mid-presentation). */
 export function rekeySessionStorage(oldId: string, newId: string): void {
   if (oldId === newId) return;
-  for (const key of [pluginRetainedKey, pluginStateKey, pluginAudienceKey, viewerOpenedKey]) {
+  for (const key of [pluginRetainedKey, pluginStateKey, pluginAudienceKey, viewerOpenedKey, handoutKey]) {
     const value = lsGetString(key(oldId), "");
     if (value) lsSetString(key(newId), value);
     lsRemove(key(oldId));

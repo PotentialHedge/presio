@@ -109,6 +109,13 @@ plugins written this way.
   audience one.
 - **Viewers install nothing.** They run what the presenter runs, and each
   viewer can switch a plugin off on their own device.
+- **Handouts run solo.** A handout link (`/h/<id>`) has no presenter: whoever
+  opens it pages through the deck alone, running the viewer-side surfaces of
+  the plugins it was shared with, with `presio.role` `"audience"` and
+  `presio.session.solo` `true`. Nothing arrives from a presenter there (no
+  retained messages but this device's own, no clock samples, no
+  `presio.audience`), so a surface that would wait on one should run by
+  itself; `presio.slide.setSteps` works as it does for a presenter.
 
 ## Files
 
@@ -326,11 +333,12 @@ presio.surface          // "background" | "panel" | "viewerSheet" | "viewer" | "
 presio.panel            // panel surface: which contributes.panels entry; else null
 presio.role             // "presenter" | "audience"
 presio.theme            // "light" | "dark" (the app's theme)
-presio.session          // { id, local, joinUrl } — joinUrl is null for a local deck
+presio.session          // { id, local, joinUrl, solo } — joinUrl is null for a local deck; solo: true on
+                        // a handout link (no presenter: audience surfaces run by themselves, see below)
 presio.slide.current    // 1-based slide on this device
 presio.slide.total
 presio.slide.onChange(({ current, total }) => {})  // → unsubscribe()
-presio.slide.setSteps({ next, prev })      // presenter ("steps"): claim next / previous for the plugin's own
+presio.slide.setSteps({ next, prev })      // presenter or solo ("steps"): claim next / previous for the plugin's own
                                            // steps on this slide; dropped on a slide change
 presio.slide.onStep(direction => {})       // "next" | "prev", pressed while claimed: a step, not a slide
 presio.slide.setCovers([{ slide, x, y, w, h }], ready)  // "slide" surface ("covers"): where it draws over the page
