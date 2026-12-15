@@ -116,9 +116,10 @@ function firstPaint(pdf: PDFDocumentProxy) {
 }
 const FIRST_PAINT_WAIT_MS = 1500;
 
-/** How many pages a scan has in flight at once: enough to hide the worker
- *  round trip, few enough that a slide change doesn't queue behind the rest. */
-const SCAN_CONCURRENCY = 4;
+/** How many pages or attachments a background scan has in flight at once:
+ *  enough to hide the worker round trip, few enough that a slide change
+ *  doesn't queue behind the rest. */
+const SCAN_CONCURRENCY = 8;
 
 export interface PageAnnotations {
   page: PDFPageProxy;
@@ -216,9 +217,20 @@ function ownBytes(content: Uint8Array): Uint8Array {
 export async function readAttachments(pdf: PDFDocumentProxy): Promise<PdfAttachment[]> {
   const out: PdfAttachment[] = [];
   const raw = await pdf.getAttachments();
-  for (const [id, entry] of raw ?? []) {
-    const content = entry.content ?? (await pdf.getAttachmentContent(id));
-    if (content) out.push({ filename: entry.filename ?? id, content: ownBytes(content) });
+  const docEntries = [...(raw ?? [])];
+  if (docEntries.length) {
+    const resolved: (PdfAttachment | null)[] = new Array(docEntries.length).fill(null);
+    let next = 0;
+    const work = async () => {
+      while (next < docEntries.length) {
+        const idx = next++;
+        const [id, entry] = docEntries[idx];
+        const content = entry.content ?? (await pdf.getAttachmentContent(id));
+        if (content) resolved[idx] = { filename: entry.filename ?? id, content: ownBytes(content) };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, docEntries.length) }, work));
+    for (const item of resolved) if (item) out.push(item);
   }
 
   for (const [i, { page, annotations }] of (await fileAnnotations(pdf)).entries()) {
@@ -294,7 +306,54 @@ export async function loadPdf(url: string): Promise<PDFDocumentProxy> {
   return withRetry(() => openUrl(url));
 }
 
-function openUrl(url: string): Promise<PDFDocumentProxy> {
+/** Minimum file size (bytes) where a HEAD + pure-range transport beats a
+ *  plain GET (below this, one GET is faster than a HEAD + range round trip). */
+const RANGE_TRANSPORT_MIN_BYTES = 262_144;
+
+/**
+ * Pure HTTP Range transport for pdf.js: avoids pdf.js's built-in initial full
+ * GET (which on fast links pushes 8–40 MB down the wire before aborting).
+ * Only used after a HEAD request confirms Accept-Ranges: bytes and a large
+ * Content-Length.
+ */
+async function tryRangeTransport(url: string): Promise<DocumentSource | null> {
+  try {
+    const [lib, head] = await Promise.all([loadPdfjs(), fetch(url, { method: "HEAD" })]);
+    if (!head.ok) return null;
+    const acceptRanges = head.headers.get("accept-ranges");
+    const len = Number(head.headers.get("content-length"));
+    if (!acceptRanges || acceptRanges.toLowerCase() !== "bytes" || !Number.isFinite(len) || len < RANGE_TRANSPORT_MIN_BYTES) {
+      return null;
+    }
+    const transport = new lib.PDFDataRangeTransport(len, null, true);
+    const controllers = new Set<AbortController>();
+    transport.requestDataRange = (begin: number, end: number) => {
+      const ac = new AbortController();
+      controllers.add(ac);
+      fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` }, signal: ac.signal })
+        .then((res) => {
+          if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
+          controllers.delete(ac);
+          transport.onDataRange(begin, new Uint8Array(buf));
+        })
+        .catch(() => {
+          controllers.delete(ac);
+        });
+    };
+    transport.abort = () => {
+      for (const ac of controllers) ac.abort();
+      controllers.clear();
+    };
+    return { range: transport, rangeChunkSize: 524288, disableAutoFetch: true, disableStream: true };
+  } catch {
+    return null;
+  }
+}
+
+async function openUrl(url: string): Promise<PDFDocumentProxy> {
   // Elsewhere, let pdf.js range-load: it reads the cross-reference table and
   // just the objects the first slide needs, so a large deck paints long before
   // the whole file has arrived (the rest keeps streaming in behind it). A
@@ -311,7 +370,12 @@ function openUrl(url: string): Promise<PDFDocumentProxy> {
   // range loading.
   if (isIOS) return openPdf({ url, disableRange: true, disableStream: true });
   if (isDesktopSafari) return openPdf({ url, disableRange: true });
-  return openPdf({ url });
+  // Local blob: URLs are already in memory (no HTTP Range support).
+  if (url.startsWith("blob:")) return openPdf({ url });
+  const rangeSource = await tryRangeTransport(url);
+  if (rangeSource) return openPdf(rangeSource);
+  // Fallback when HEAD isn't allowed or Accept-Ranges isn't exposed.
+  return openPdf({ url, disableAutoFetch: true, disableStream: true });
 }
 
 export async function loadPdfData(data: Uint8Array): Promise<PDFDocumentProxy> {

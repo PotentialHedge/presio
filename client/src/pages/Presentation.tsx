@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate, useLocation, Link } from "reac
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdf, loadPdfData, freshPdfUrl, loadLatestPdf, renderPageInto, clearCache, destroyPdf, preloadPdf, isTransient, SLIDE_AHEAD } from "@/lib/pdf";
 import { makeDeck, loadDeckExtras, type DeckExtras } from "@/lib/deck";
+import { takeOpenedPdf } from "@/lib/deckHandoff";
 import { useRenderTargetSize } from "@/hooks/useRenderTargetSize";
 import { useElementRef } from "@/hooks/useElementRef";
 import { lsGetString, lsSetString, lsRemove, deckWatchKey, slideKey } from "@/lib/storage";
@@ -263,9 +264,12 @@ export default function Presentation() {
     };
   }, [canWatchDeck, id, watchedHandleEpoch, deckWatchMode, deckWatchModeRef]);
 
-  // A local deck's controller keeps its slide across a reload.
+  // A local deck's controller keeps its slide across a reload (debounced so
+  // rapid arrow-key scrubbing doesn't hit synchronous localStorage every tick).
   useEffect(() => {
-    if (local && role === "controller") lsSetString(slideKey(id!), String(currentSlide));
+    if (!local || role !== "controller") return;
+    const t = setTimeout(() => lsSetString(slideKey(id!), String(currentSlide)), 250);
+    return () => clearTimeout(t);
   }, [currentSlide, local, role, id]);
 
   // Persist the live-reload choice per deck, so it survives a reload.
@@ -364,6 +368,26 @@ export default function Presentation() {
     loadTimerRef.current = { timer, pdf: null };
     (async () => {
       try {
+        // Fast path: the deck was just uploaded in this tab and is already
+        // parsed in memory — adopt it without reading 35 MB back from IndexedDB
+        // or parsing the PDF a second time.
+        const stashedLocal = takeOpenedPdf(id!);
+        if (stashedLocal?.blob) {
+          if (cancelled) return;
+          setLocal(true);
+          setCurrentSlide(Math.min(Math.max(Number(lsGetString(slideKey(id!))) || 1, 1), stashedLocal.totalSlides));
+          localUrl = URL.createObjectURL(stashedLocal.blob);
+          localUrlRef.current = localUrl;
+          timer.mark("open");
+          timer.describe("local", stashedLocal.pdf.numPages, stashedLocal.blob.size);
+          loadTimerRef.current = { timer, pdf: stashedLocal.pdf };
+          setPdfUrl(localUrl);
+          setPdf(stashedLocal.pdf);
+          setFilename(stashedLocal.filename);
+          setTotalSlides(stashedLocal.totalSlides);
+          return;
+        }
+
         // If the PDF is in this browser's IndexedDB, it's a local session —
         // render it without the server (works offline, independent of the row).
         const rec = await idbGet(id!).catch(() => {
@@ -377,7 +401,9 @@ export default function Presentation() {
           setCurrentSlide(Math.min(Math.max(Number(lsGetString(slideKey(id!))) || 1, 1), rec.totalSlides));
           localUrl = URL.createObjectURL(rec.blob);
           localUrlRef.current = localUrl;
-          const doc = await loadPdf(localUrl);
+          const bytes = new Uint8Array(await rec.blob.arrayBuffer());
+          if (cancelled) return;
+          const doc = await loadPdfData(bytes);
           if (cancelled) return;
           timer.mark("open");
           timer.describe("local", doc.numPages, rec.blob.size);
@@ -413,9 +439,9 @@ export default function Presentation() {
         // deck_updated and reload through applyDeckUpdate, which busts too.
         // Keyed by the replace's own timestamp, so a reload of this page reuses
         // the fetch rather than starting another one.
-        const doc = await loadPdf(
-          replacedAt ? freshPdfUrl(session.pdfUrl, replacedAt) : session.pdfUrl
-        );
+        const targetUrl = replacedAt ? freshPdfUrl(session.pdfUrl, replacedAt) : session.pdfUrl;
+        const stashedRemote = !replacedAt ? takeOpenedPdf(session.pdfUrl) : null;
+        const doc = stashedRemote?.pdf ?? (await loadPdf(targetUrl));
         if (cancelled) return;
         timer.mark("open");
         // The full length, even while a range-loaded deck is still streaming in.

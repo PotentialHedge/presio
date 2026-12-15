@@ -34,8 +34,11 @@ export interface Placement {
   videoId?: string;
   filename?: string;
   /** HTML animations: the sandboxed frame's whole document (runtime, entry
-   *  and assets), built on first use — only the slide surface needs it. */
+   *  and text assets), built on first use — only the slide surface needs it. */
   srcdoc?: () => string;
+  /** HTML animations: binary assets (videos, images, fonts) passed as zero-copy
+   *  Blobs over postMessage instead of base64-encoded inside srcdoc. */
+  blobs?: () => Record<string, Blob>;
   /** Whether viewers follow the presenter or run it themselves (the author's
    *  default; the presenter can switch it live). */
   sync: SyncMode;
@@ -137,7 +140,7 @@ export async function readPlacements(): Promise<Placements> {
 
   // One document per animation, however many pages show it (an overlay
   // group repeats it on each).
-  const srcdocs = new Map<string, () => string>();
+  const htmlBundles = new Map<string, () => { srcdoc: string; blobs: Record<string, Blob> }>();
   const out: Placements = new Map();
   for (const m of sidecars) {
     const page = pages[m.slide - 1];
@@ -158,14 +161,17 @@ export async function readPlacements(): Promise<Placements> {
     }
     if (src === undefined) continue;
     let srcdoc: (() => string) | undefined;
+    let blobs: (() => Record<string, Blob>) | undefined;
     if (kind === "html") {
       if (typeof m.filename !== "string" || !htmlFiles.has(m.filename)) continue;
       const key = JSON.stringify([m.filename, m.assets, m.loop, m.duration]);
-      if (!srcdocs.has(key)) {
-        let built: string | undefined;
-        srcdocs.set(key, () => (built ??= htmlDocument(m, htmlFiles)));
+      if (!htmlBundles.has(key)) {
+        let built: { srcdoc: string; blobs: Record<string, Blob> } | undefined;
+        htmlBundles.set(key, () => (built ??= htmlDocument(m, htmlFiles)));
       }
-      srcdoc = srcdocs.get(key);
+      const getBundle = htmlBundles.get(key)!;
+      srcdoc = () => getBundle().srcdoc;
+      blobs = () => getBundle().blobs;
     }
     const placement: Placement = {
       slide: m.slide,
@@ -183,6 +189,7 @@ export async function readPlacements(): Promise<Placements> {
       videoId: kind === "youtube" || kind === "vimeo" ? m.video_id : undefined,
       filename: m.filename,
       srcdoc,
+      blobs,
       sync: m.sync === "independent" ? "independent" : "presenter",
       controls: m.controls !== false,
       interactive: m.interactive !== false,
@@ -208,29 +215,46 @@ function parseKeyframes(value: unknown): number[] {
 
 const TEXT_EXT = /\.(html?|m?js|css|json|svg|txt|csv|xml|glsl|frag|vert)$/i;
 
+const ASSET_MIME: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+  webp: "image/webp", avif: "image/avif", ico: "image/x-icon", mp4: "video/mp4",
+  webm: "video/webm", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav",
+  woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+  wasm: "application/wasm", glb: "model/gltf-binary", gltf: "model/gltf+json",
+};
+
+function assetMime(path: string): string {
+  const m = /\.([A-Za-z0-9]+)$/.exec(path);
+  return (m && ASSET_MIME[m[1].toLowerCase()]) || "application/octet-stream";
+}
+
 /** An HTML animation's frame document: its entry page and every asset the
- *  sidecar lists, by the path the page uses for it. */
-function htmlDocument(m: Sidecar, files: Map<string, Uint8Array>): string {
+ *  sidecar lists, by the path the page uses for it. Binary assets (videos,
+ *  images, fonts) are kept as zero-copy Blobs instead of base64-encoded into
+ *  srcdoc so building and booting an animation never stalls the main thread. */
+function htmlDocument(m: Sidecar, files: Map<string, Uint8Array>): { srcdoc: string; blobs: Record<string, Blob> } {
   const entry = files.get(m.filename as string) ?? new Uint8Array();
   const bundle: Record<string, BundleFile> = { "index.html": { text: new TextDecoder().decode(entry) } };
+  const blobs: Record<string, Blob> = {};
   for (const asset of Array.isArray(m.assets) ? m.assets : []) {
     if (typeof asset?.path !== "string" || typeof asset.filename !== "string") continue;
     const bytes = files.get(asset.filename);
     if (!bytes || asset.path === "index.html") continue;
-    bundle[asset.path] = TEXT_EXT.test(asset.path) ? { text: new TextDecoder().decode(bytes) } : { b64: toBase64(bytes) };
+    if (TEXT_EXT.test(asset.path)) {
+      bundle[asset.path] = { text: new TextDecoder().decode(bytes) };
+    } else {
+      const mime = assetMime(asset.path);
+      bundle[asset.path] = { blob: true, mime };
+      blobs[asset.path] = new Blob([bytes as BlobPart], { type: mime });
+    }
   }
-  return buildSrcdoc("index.html", bundle, {
+  const srcdoc = buildSrcdoc("index.html", bundle, {
     embedded: true,
     loop: !!m.loop,
     duration: typeof m.duration === "number" && m.duration > 0 ? m.duration : undefined,
     muted: true,
   });
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
+  return { srcdoc, blobs };
 }
 
 /** Free the blob URLs of placements no longer on screen. */

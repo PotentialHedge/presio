@@ -2,27 +2,28 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock our own pdf module so loadExternalPdfMeta doesn't actually fetch/parse
-// a PDF. openPdf/destroyPdf are the seam the app loads documents through (they
+// a PDF. loadPdf/destroyPdf are the seam the app loads documents through (they
 // own the pdf.js loading task), so stubbing them here also keeps the pdf.js
 // worker side-effect out of the test environment.
 //
-// We capture the source openPdf was asked for to assert URL normalization.
-const openPdf = vi.fn();
+// We capture the URL loadPdf was asked for to assert URL normalization.
+const loadPdf = vi.fn();
 const destroyPdf = vi.fn();
 vi.mock("@/lib/pdf", () => ({
-  openPdf: (arg: unknown) => openPdf(arg),
+  loadPdf: (arg: unknown) => loadPdf(arg),
   destroyPdf: (arg: unknown) => destroyPdf(arg),
 }));
 
 import { loadExternalPdfMeta } from "./externalSession";
+import { takeOpenedPdf } from "./deckHandoff";
 
 function mockPdf(numPages: number) {
-  openPdf.mockResolvedValue({ numPages });
+  loadPdf.mockResolvedValue({ numPages });
 }
 
 describe("loadExternalPdfMeta", () => {
   beforeEach(() => {
-    openPdf.mockReset();
+    loadPdf.mockReset();
     destroyPdf.mockReset();
   });
 
@@ -31,18 +32,16 @@ describe("loadExternalPdfMeta", () => {
     const meta = await loadExternalPdfMeta(
       "https://github.com/me/repo/blob/main/slides/deck.pdf"
     );
-    expect(openPdf).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "https://raw.githubusercontent.com/me/repo/main/slides/deck.pdf",
-      })
+    expect(loadPdf).toHaveBeenCalledWith(
+      "https://raw.githubusercontent.com/me/repo/main/slides/deck.pdf"
     );
     expect(meta.url).toBe(
       "https://raw.githubusercontent.com/me/repo/main/slides/deck.pdf"
     );
     expect(meta.totalSlides).toBe(5);
     expect(meta.filename).toBe("deck");
-    // The document is released once its page count has been read.
-    expect(destroyPdf).toHaveBeenCalled();
+    // The opened document is stashed for Presentation to adopt without re-fetching.
+    expect(takeOpenedPdf(meta.url)?.totalSlides).toBe(5);
   });
 
   it("rewrites a github.com raw URL too", async () => {
@@ -56,9 +55,7 @@ describe("loadExternalPdfMeta", () => {
   it("passes non-github HTTPS URLs through unchanged", async () => {
     mockPdf(3);
     const meta = await loadExternalPdfMeta("https://example.com/files/talk.pdf");
-    expect(openPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "https://example.com/files/talk.pdf" })
-    );
+    expect(loadPdf).toHaveBeenCalledWith("https://example.com/files/talk.pdf");
     expect(meta.url).toBe("https://example.com/files/talk.pdf");
     expect(meta.filename).toBe("talk");
   });
@@ -73,7 +70,7 @@ describe("loadExternalPdfMeta", () => {
     await expect(loadExternalPdfMeta("http://example.com/x.pdf")).rejects.toThrow(
       /https/
     );
-    expect(openPdf).not.toHaveBeenCalled();
+    expect(loadPdf).not.toHaveBeenCalled();
   });
 
   it("rejects malformed URLs", async () => {
@@ -81,7 +78,7 @@ describe("loadExternalPdfMeta", () => {
   });
 
   it("throws a friendly error when the PDF fails to load", async () => {
-    openPdf.mockRejectedValue(new Error("CORS"));
+    loadPdf.mockRejectedValue(new Error("CORS"));
     await expect(
       loadExternalPdfMeta("https://example.com/x.pdf")
     ).rejects.toThrow(/Couldn't load a PDF/);

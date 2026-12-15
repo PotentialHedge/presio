@@ -27,7 +27,7 @@ function toBytes(value: unknown): Uint8Array {
 export function onMessage(handler: (message: ToWebview | SaveResult) => void): () => void {
   const listener = (e: MessageEvent) => {
     const m = e.data as ToWebview | SaveResult;
-    handler(m?.type === "deck" ? { ...m, bytes: toBytes(m.bytes) } : m);
+    handler(m?.type === "deck" && m.bytes !== undefined ? { ...m, bytes: toBytes(m.bytes) } : m);
   };
   window.addEventListener("message", listener);
   return () => window.removeEventListener("message", listener);

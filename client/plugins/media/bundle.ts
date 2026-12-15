@@ -4,10 +4,11 @@
 
 import runtime from "./html-runtime.js?raw";
 
-/** A file in the bundle: text as is, anything else base64. */
+/** A file in the bundle: text as is, base64, or a zero-copy Blob sent over postMessage. */
 export interface BundleFile {
   text?: string;
   b64?: string;
+  blob?: boolean;
   mime?: string;
 }
 

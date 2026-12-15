@@ -136,15 +136,22 @@
     function reportShown() {
       if (!covering) return;
       var current = ctx.slide.current;
-      var report = function () {
-        requestAnimationFrame(function () {
-          if (ctx.slide.current === current) fire("slide.shown", { current: current });
-        });
+      var sendShown = function () {
+        if (ctx.slide.current === current) fire("slide.shown", { current: current });
       };
-      if (!coverReady) return report();
+      var reportAfterFrame = function () {
+        requestAnimationFrame(sendShown);
+      };
+      if (!coverReady) return reportAfterFrame();
       var wait;
       try { wait = coverReady(current); } catch (e) { wait = null; }
-      Promise.resolve(wait).then(report, report);
+      if (wait && typeof wait.then === "function") {
+        wait.then(reportAfterFrame, reportAfterFrame);
+      } else {
+        // Already ready & composited (e.g. pre-built ahead layer): tell the
+        // host immediately so the cover mask lifts before the next paint.
+        sendShown();
+      }
     }
 
     // --- What the host sends ---

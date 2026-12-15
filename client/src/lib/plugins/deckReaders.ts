@@ -39,12 +39,13 @@ export function usePagesReader(pdf: PDFDocumentProxy | null) {
     return () => {
       if (!pdf) return Promise.resolve([]);
       return (cached ??= (async () => {
-        const sizes: PageSize[] = [];
-        for (let n = 1; n <= pdf.numPages; n++) {
-          const [x1, y1, x2, y2] = (await pdf.getPage(n)).view;
-          sizes.push({ width: x2 - x1, height: y2 - y1 });
-        }
-        return sizes;
+        const pages = await Promise.all(
+          Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1))
+        );
+        return pages.map((page) => {
+          const [x1, y1, x2, y2] = page.view;
+          return { width: x2 - x1, height: y2 - y1 };
+        });
       })());
     };
   }, [pdf]);

@@ -111,6 +111,9 @@ export class SlideRenderer {
 
   /** Each page's size at scale 1, once read. */
   private readonly base = new Map<number, Size>();
+  /** Cached background color per page (sampled once offscreen, avoiding
+   *  synchronous GPU readback on the display canvas during slide switches). */
+  private readonly bgColors = new Map<number, string>();
   /** Full-size renders, least recently used first. */
   private readonly cache = new Map<string, HTMLCanvasElement>();
   private cachePixels = 0;
@@ -144,6 +147,7 @@ export class SlideRenderer {
     for (const c of this.stills.values()) c.width = c.height = 0;
     this.cache.clear();
     this.stills.clear();
+    this.bgColors.clear();
     this.cachePixels = this.stillsPixels = 0;
   }
 
@@ -193,6 +197,27 @@ export class SlideRenderer {
 
   still(page: number): HTMLCanvasElement | undefined {
     return this.stills.get(page);
+  }
+
+  /** Background colour of `page` (top-left pixel), cached after first sample. */
+  bgColor(page: number, source: HTMLCanvasElement): string | null {
+    let color = this.bgColors.get(page);
+    if (color !== undefined) return color;
+    if (!source.width || !source.height) return null;
+    try {
+      const tiny = document.createElement("canvas");
+      tiny.width = 1;
+      tiny.height = 1;
+      const ctx = tiny.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(source, 1, 1, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      color = `rgb(${r}, ${g}, ${b})`;
+      this.bgColors.set(page, color);
+      return color;
+    } catch {
+      return null;
+    }
   }
 
   /** The best stand-in for a page not rendered at the size wanted: its
@@ -476,6 +501,7 @@ export interface ShowOptions {
 export interface PageCover {
   rects: { x: number; y: number; w: number; h: number }[];
   drawn: Promise<void>;
+  atomicMs?: number;
 }
 
 /**
@@ -483,16 +509,9 @@ export interface PageCover {
  * colour (read off its top-left corner, which on a slide is almost always
  * the background), until `cover.drawn` settles. Returns what takes them off.
  */
-function maskCovered(container: HTMLElement, cover: PageCover): () => void {
+function maskCovered(container: HTMLElement, cover: PageCover, color: string | null): () => void {
   const canvas = displayCanvas(container);
-  if (!canvas || !canvas.width || !canvas.height) return () => {};
-  let color: string;
-  try {
-    const [r, g, b] = canvas.getContext("2d")!.getImageData(1, 1, 1, 1).data;
-    color = `rgb(${r}, ${g}, ${b})`;
-  } catch {
-    return () => {};
-  }
+  if (!canvas || !canvas.width || !canvas.height || !color) return () => {};
   // Where the page is drawn in the container (object-fit: contain).
   const cw = container.clientWidth;
   const ch = container.clientHeight;
@@ -587,10 +606,11 @@ export function showPage(
   const asked: [string, Waiter][] = [];
   let paintedOnce = false;
   let unmask = () => {};
-  const painted = () => {
+  let atomicTimer: ReturnType<typeof setTimeout> | undefined;
+  const painted = (source: HTMLCanvasElement, needsMask: boolean) => {
     if (paintedOnce) return;
     paintedOnce = true;
-    if (cover) unmask = maskCovered(container, cover);
+    if (cover && needsMask) unmask = maskCovered(container, cover, renderer.bgColor(page, source));
     onPainted?.();
   };
 
@@ -601,6 +621,41 @@ export function showPage(
   views.set(container, view);
   if (focus) renderer.setFocus(page);
 
+  // When switching between slides and a pre-built media layer covers the new
+  // slide, hold the PDF canvas swap briefly (atomicMs) so the covering iframe
+  // can flip its pre-built layer first and both paint on the exact same frame
+  // with zero blank-mask flash.
+  let atomicGate: Promise<boolean> | null = null;
+  if (cover?.atomicMs && !flipping && displayCanvas(container)?.dataset.painted !== undefined) {
+    atomicGate = new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = (ready: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(atomicTimer);
+        resolve(ready);
+      };
+      atomicTimer = setTimeout(() => finish(false), cover.atomicMs);
+      void cover.drawn.then(() => finish(true));
+    });
+  }
+
+  const paintCanvas = (source: HTMLCanvasElement, size: Size, then?: () => void) => {
+    const apply = (ready: boolean) => {
+      if (stale) return;
+      paint(container, source, size.width, size.height);
+      painted(source, !ready);
+      then?.();
+    };
+    if (atomicGate) {
+      const gate = atomicGate;
+      atomicGate = null;
+      void gate.then(apply);
+    } else {
+      apply(false);
+    }
+  };
+
   const goAhead = () => {
     if (!stale && ahead?.length) void renderer.ahead(page, ahead, opts);
   };
@@ -610,9 +665,7 @@ export function showPage(
     const w: Waiter = {
       resolve: (c) => {
         if (stale) return;
-        paint(container, c, size.width, size.height);
-        painted();
-        then?.();
+        paintCanvas(c, size, then);
       },
       reject: (err) => {
         if (!stale && !isCancelled(err)) console.warn(`Couldn't render page ${page}:`, err);
@@ -632,16 +685,15 @@ export function showPage(
     const fit = SlideRenderer.fit(base, opts);
     const hit = renderer.cached(page, fit.width, fit.height);
     if (hit) {
-      paint(container, hit, fit.width, fit.height);
-      painted();
-      if (flipping) timer = setTimeout(goAhead, SETTLE_MS);
-      else goAhead();
+      paintCanvas(hit, fit, () => {
+        if (flipping) timer = setTimeout(goAhead, SETTLE_MS);
+        else goAhead();
+      });
       return;
     }
     const standIn = renderer.standIn(page);
     if (standIn) {
-      paint(container, standIn, fit.width, fit.height);
-      painted();
+      paintCanvas(standIn, fit);
     } else if (flipping) {
       // Nothing to show yet and more coming: a still is what's worth making.
       request("still", Priority.Visible, fit);
@@ -663,6 +715,7 @@ export function showPage(
   return () => {
     stale = true;
     clearTimeout(timer);
+    clearTimeout(atomicTimer);
     // Masks belong to this page: the next one brings its own.
     unmask();
     for (const [key, w] of asked) renderer.forget(key, w);

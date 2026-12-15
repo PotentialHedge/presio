@@ -36,7 +36,9 @@ function snapshot(p: Placement): Promise<string | null> {
     };
     const onMessage = (e: MessageEvent) => {
       if (e.source !== f.contentWindow || e.data?.presio !== "html") return;
-      if (e.data.type === "ready") {
+      if (e.data.type === "needBlobs") {
+        f.contentWindow?.postMessage({ presio: "html", cmd: "blobs", blobs: p.blobs?.() ?? {} }, "*");
+      } else if (e.data.type === "ready") {
         f.contentWindow?.postMessage({ presio: "html", cmd: "snapshot", t: p.posterAt, scale: 1 }, "*");
       } else if (e.data.type === "snapshot") {
         finish(typeof e.data.url === "string" && e.data.url.startsWith("data:image/") ? e.data.url : null);

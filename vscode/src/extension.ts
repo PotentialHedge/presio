@@ -100,7 +100,11 @@ class PreviewProvider implements vscode.CustomReadonlyEditorProvider {
     const key = uri.toString();
     const root = vscode.Uri.joinPath(this.context.extensionUri, "dist", "webview");
     const webview = panel.webview;
-    webview.options = { enableScripts: true, localResourceRoots: [root] };
+    const isFile = uri.scheme === "file";
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: isFile ? [root, vscode.Uri.joinPath(uri, "..")] : [root],
+    };
     webview.html = this.html(webview, root);
     this.open.set(key, (this.open.get(key) ?? 0) + 1);
     this.panels.set(panel, uri);
@@ -110,9 +114,26 @@ class PreviewProvider implements vscode.CustomReadonlyEditorProvider {
 
     // --- The deck: sent on ready, and again when the file changes ---
     let sent: Uint8Array | null = null;
+    let sentMtime = -1;
+    let sentSize = -1;
     let retries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const send = async (force = false) => {
+      if (isFile) {
+        let stat: vscode.FileStat;
+        try {
+          stat = await vscode.workspace.fs.stat(uri);
+        } catch {
+          return; // Gone for a moment (a build replacing it): the watcher calls again.
+        }
+        if (!force && stat.mtime === sentMtime && stat.size === sentSize) return;
+        sentMtime = stat.mtime;
+        sentSize = stat.size;
+        const base = webview.asWebviewUri(uri).toString();
+        const sep = base.includes("?") ? "&" : "?";
+        post({ type: "deck", url: `${base}${sep}v=${stat.mtime}-${stat.size}`, filename: path.basename(uri.path), id: key });
+        return;
+      }
       let bytes: Uint8Array;
       try {
         bytes = await vscode.workspace.fs.readFile(uri);
@@ -155,6 +176,13 @@ class PreviewProvider implements vscode.CustomReadonlyEditorProvider {
               const bytes = toBytes(message.bytes);
               sent = bytes; // Ours: the watcher's echo isn't news.
               await vscode.workspace.fs.writeFile(uri, bytes);
+              if (isFile) {
+                try {
+                  const stat = await vscode.workspace.fs.stat(uri);
+                  sentMtime = stat.mtime;
+                  sentSize = stat.size;
+                } catch { /* ignore */ }
+              }
               post({ type: "saved", id: message.id });
               void this.warnIfBuilt(uri);
             } catch (e) {

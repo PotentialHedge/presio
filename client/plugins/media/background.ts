@@ -2,7 +2,7 @@
 // Slide and the thumbnails show them), autoplay on arriving at a slide, the
 // keyboard shortcuts, and baking media into a downloaded PDF.
 
-import { isPlayable, readPlacements, release, type Placement, type Placements } from "./placements";
+import { isHtml, isPlayable, readPlacements, release, type Placement, type Placements } from "./placements";
 import { poster } from "./posters";
 import { parseState, parseTime, sendState, type MediaState, type TimeMessage } from "./protocol";
 
@@ -32,6 +32,63 @@ export function runBackground() {
     state = sendState(presio.slide.current, auto?.id ?? null, auto ? "play" : "pause", state);
   };
 
+  // Generate posters lazily in priority order around the current slide (next
+  // slide first for NextSlideCard), pausing on slide changes so offscreen
+  // HTML poster iframes and video decoders never fight live transitions or
+  // rapid scrubbing.
+  let posterGen = 0;
+  let lastActivityAt = 0;
+  const completedPosters = new Set<number>();
+  let posterRunning = false;
+
+  const nextPosterSlide = (): number | null => {
+    const cur = presio.slide.current;
+    // Prefer next slide first (for NextSlideCard), then outward by distance.
+    let best: number | null = null;
+    let bestScore = Infinity;
+    for (const s of placements.keys()) {
+      if (completedPosters.has(s)) continue;
+      const score = s === cur + 1 ? 0 : Math.abs(s - cur) + (s < cur ? 0.5 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return best;
+  };
+
+  const pumpPosters = (gen: number) => {
+    if (posterRunning || gen !== posterGen) return;
+    const s = nextPosterSlide();
+    if (s === null) return;
+    const list = placements.get(s);
+    if (!list) return;
+    const hasHtml = list.some(isHtml);
+    // Heavy HTML posters wait for a longer idle window (unless it's the
+    // immediate next slide shown in NextSlideCard) so offscreen iframe
+    // snapshots never stall rapid navigation or scrubbing.
+    const idleNeeded = hasHtml ? (s === presio.slide.current + 1 ? 800 : 2500) : 500;
+    const wait = lastActivityAt + idleNeeded - performance.now();
+    if (wait > 0) {
+      setTimeout(() => pumpPosters(gen), Math.ceil(wait));
+      return;
+    }
+    posterRunning = true;
+    void Promise.all(list.map(async (p) => ({ p, image: await poster(p) })))
+      .then((posters) => {
+        if (gen !== posterGen) return;
+        completedPosters.add(s);
+        presio.layers.set(
+          s,
+          posters.flatMap(({ p, image }) => (image ? [{ x: p.x, y: p.y, w: p.w, h: p.h, image, fit: "cover" as const }] : []))
+        );
+      })
+      .finally(() => {
+        posterRunning = false;
+        if (gen === posterGen) setTimeout(() => pumpPosters(gen), hasHtml ? 250 : 80);
+      });
+  };
+
   const load = async () => {
     let next: Placements;
     try {
@@ -41,24 +98,29 @@ export function runBackground() {
     }
     release(placements);
     placements = next;
+    posterGen++;
+    completedPosters.clear();
+    lastActivityAt = performance.now();
     presio.layers.clear();
-    for (const [slide, list] of placements) {
-      void Promise.all(list.map(async (p) => ({ p, image: await poster(p) }))).then((posters) => {
-        if (placements !== next) return;
-        presio.layers.set(
-          slide,
-          posters.flatMap(({ p, image }) => (image ? [{ x: p.x, y: p.y, w: p.w, h: p.h, image, fit: "cover" as const }] : []))
-        );
-      });
-    }
+    const gen = posterGen;
+    setTimeout(() => pumpPosters(gen), 800);
     // Opening (or reloading) the deck counts as arriving at its slide, unless
     // the session already holds a command for it.
     if (!loaded && state?.slide !== presio.slide.current) enterSlide();
     loaded = true;
   };
 
+  let lastSlideChange = -Infinity;
+  let enterTimer: ReturnType<typeof setTimeout> | undefined;
   presio.slide.onChange(() => {
-    if (loaded) enterSlide();
+    const now = performance.now();
+    const flipping = now - lastSlideChange < 150;
+    lastSlideChange = now;
+    lastActivityAt = now;
+    clearTimeout(enterTimer);
+    if (!loaded) return;
+    if (flipping) enterTimer = setTimeout(enterSlide, 150);
+    else enterSlide();
   });
   presio.deck.onChange(load);
   void load();
