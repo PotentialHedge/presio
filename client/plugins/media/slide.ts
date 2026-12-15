@@ -187,6 +187,9 @@ export function runSlide() {
     l.items = (placements.get(n) ?? []).filter((p) => !hidden || preloadable(p)).map((p) => createItem(p, l));
     for (const item of l.items) el.append(item.el);
     root.append(el);
+    // A video's opening frame is its poster; an animation's comes from the
+    // page itself once it's ready (update).
+    if (hidden) for (const item of l.items) if (isVideo(item.p) && item.p.kind === "file") void poster(item.p).then((url) => addStart(item.p, url));
     return l;
   };
 
@@ -443,6 +446,35 @@ export function runSlide() {
 
   // --- Redraw one item, and what of the page this frame takes input on ---
 
+  // What each item shows first, as an image (by placement), for the slides
+  // around this one: Presio stands in with it, over the page, until the
+  // media has drawn — rather than a blank in the page's colour.
+  const starts = new Map<Placement, string>();
+  const stillAsked = new WeakSet<Item>();
+  const publishCovers = () => {
+    if (!presio.supports("covers")) return;
+    presio.slide.setCovers(
+      [...placements.values()].flat().map((p) => ({ slide: p.slide, x: p.x, y: p.y, w: p.w, h: p.h, image: starts.get(p) })),
+      drawn,
+    );
+  };
+  const addStart = (p: Placement, url: string | null) => {
+    if (!url || starts.get(p) === url || placements.get(p.slide)?.includes(p) !== true) return;
+    if (Math.abs(p.slide - slide) > 2) return;
+    starts.set(p, url);
+    publishCovers();
+  };
+  /** Only the slides around this one keep theirs: each is a sizeable image. */
+  const pruneStarts = () => {
+    let dropped = false;
+    for (const p of starts.keys()) {
+      if (Math.abs(p.slide - slide) <= 2) continue;
+      starts.delete(p);
+      dropped = true;
+    }
+    if (dropped) publishCovers();
+  };
+
   // Waiting to say a slide is drawn (presio.slide.setCovers): until then
   // Presio masks the PDF's placeholder and keeps this frame out of sight, so
   // a slide reached before its media has loaded shows neither the
@@ -473,6 +505,12 @@ export function runSlide() {
     if (!live(item)) return;
     item.el.classList.toggle("ready", item.player.ready);
     if (drawnWaiters.length) settleDrawn();
+    // Built ahead and ready, an animation is still at its start: that's
+    // what it will show first.
+    if (item.layer !== layer && item.player.ready && item.player.still && !stillAsked.has(item)) {
+      stillAsked.add(item);
+      void item.player.still().then((url) => addStart(item.p, url));
+    }
     if (item.player.ready) item.el.querySelector(":scope > .loading")?.remove();
     if (item.player.ready && item.poster) {
       item.poster.remove();
@@ -658,6 +696,7 @@ export function runSlide() {
       build();
     }
     settleDrawn();
+    pruneStarts();
   });
 
   const load = async () => {
@@ -671,12 +710,8 @@ export function runSlide() {
     placements = next;
     // Where media goes, a new page's placeholder stays masked until the
     // media is drawn, so it never shows on its own first.
-    if (presio.supports("covers")) {
-      presio.slide.setCovers(
-        [...placements.values()].flat().map(({ slide: s, x, y, w, h }) => ({ slide: s, x, y, w, h })),
-        drawn,
-      );
-    }
+    starts.clear();
+    publishCovers();
     dropAhead();
     clearTimeout(settle);
     build();

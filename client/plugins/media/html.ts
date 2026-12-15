@@ -41,7 +41,8 @@ type FromFrame =
   | { type: "syncViewers"; state?: PageState }
   | { type: "state"; state: PageState }
   | { type: "reload" }
-  | { type: "drawn"; id: number };
+  | { type: "drawn"; id: number }
+  | { type: "still"; id: number; url: unknown };
 
 /** Keyframes from the page: untrusted, so numbers only, ascending, apart. */
 function cleanKeyframes(value: unknown): number[] {
@@ -149,6 +150,10 @@ export class HtmlPlayer implements Player {
         this.drawnWaiters.get(m.id)?.();
         this.drawnWaiters.delete(m.id);
         break;
+      case "still":
+        this.stillWaiters.get(m.id)?.(typeof m.url === "string" && m.url.startsWith("data:image/") ? m.url : null);
+        this.stillWaiters.delete(m.id);
+        break;
       case "held":
         // It stopped at its keyframe: for viewers, as if the presenter paused.
         this.holdT = null;
@@ -185,7 +190,18 @@ export class HtmlPlayer implements Player {
   };
 
   private drawnWaiters = new Map<number, () => void>();
+  private stillWaiters = new Map<number, (url: string | null) => void>();
   private drawnSeq = 0;
+
+  /** The page as it is now, as a PNG data URL (null: it couldn't). */
+  still(): Promise<string | null> {
+    if (!this.ready) return Promise.resolve(null);
+    const id = ++this.drawnSeq;
+    return new Promise((resolve) => {
+      this.stillWaiters.set(id, resolve);
+      this.send({ cmd: "still", id, scale: 1 });
+    });
+  }
 
   /** Settles once the page has drawn a frame since this was called. A page
    *  that loaded out of sight (built ahead) draws nothing until it shows,
@@ -343,6 +359,8 @@ export class HtmlPlayer implements Player {
   destroy() {
     for (const resolve of this.drawnWaiters.values()) resolve();
     this.drawnWaiters.clear();
+    for (const resolve of this.stillWaiters.values()) resolve(null);
+    this.stillWaiters.clear();
     window.removeEventListener("message", this.onMessage);
     this.iframe.srcdoc = "";
     this.iframe.remove();

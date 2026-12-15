@@ -472,9 +472,10 @@ export interface ShowOptions {
   cover?: PageCover | null;
 }
 
-/** Parts of a page (page fractions) masked until `drawn` settles. */
+/** Parts of a page (page fractions) masked until `drawn` settles, each
+ *  with what will show there first when known (else the page's colour). */
 export interface PageCover {
-  rects: { x: number; y: number; w: number; h: number }[];
+  rects: { x: number; y: number; w: number; h: number; image?: ImageBitmap }[];
   drawn: Promise<void>;
 }
 
@@ -502,16 +503,32 @@ function maskCovered(container: HTMLElement, cover: PageCover): () => void {
   const left = (cw - pw) / 2;
   const top = (ch - ph) / 2;
   const masks = cover.rects.map((r) => {
-    const el = document.createElement("div");
+    // What will show there first, drawn now (it's decoded already), on the
+    // page's colour; else just the colour.
+    const el = document.createElement(r.image ? "canvas" : "div");
+    const width = r.w * pw;
+    const height = r.h * ph;
     Object.assign(el.style, {
       position: "absolute",
       pointerEvents: "none",
       background: color,
       left: `${left + r.x * pw}px`,
       top: `${top + r.y * ph}px`,
-      width: `${r.w * pw}px`,
-      height: `${r.h * ph}px`,
+      width: `${width}px`,
+      height: `${height}px`,
     });
+    if (r.image && el instanceof HTMLCanvasElement) {
+      const dpr = window.devicePixelRatio || 1;
+      el.width = Math.max(1, Math.round(width * dpr));
+      el.height = Math.max(1, Math.round(height * dpr));
+      const ctx = el.getContext("2d")!;
+      ctx.imageSmoothingQuality = "high";
+      // Filling the box, cropped to it, as the media shows (object-fit: cover).
+      const scale = Math.max(el.width / r.image.width, el.height / r.image.height);
+      const iw = r.image.width * scale;
+      const ih = r.image.height * scale;
+      ctx.drawImage(r.image, (el.width - iw) / 2, (el.height - ih) / 2, iw, ih);
+    }
     container.appendChild(el);
     return el;
   });

@@ -9,6 +9,11 @@
 // animation frame after the plugin handled the change, just before that
 // frame paints). One that doesn't answer in time is passed over: the mask
 // comes off and the PDF's placeholder shows, as it would with no plugin.
+//
+// A cover can bring an image of what the frame will show there first (an
+// animation's opening frame): the mask shows that rather than a blank, so
+// the switch to the frame itself shows nothing at all. Images are decoded
+// as they arrive, so a mask can draw one in the frame the page changes in.
 
 import { parseRect, type Conn, type MethodTable, type SlidePage } from "./types";
 
@@ -16,17 +21,24 @@ import { parseRect, type Conn, type MethodTable, type SlidePage } from "./types"
  *  (ms): an animation reached before it has loaded can take this long. */
 export const COVER_MASK_MS = 600;
 
+/** A covered part of a page (page fractions), with what to show there
+ *  meanwhile when the frame said (decoded; else the page's colour). */
+export interface CoverRect extends SlidePage {
+  image?: ImageBitmap;
+}
+
 /** What masks a new page until the plugins covering it have drawn it. */
 export interface PageCover {
-  /** Page fractions. */
-  rects: SlidePage[];
+  rects: CoverRect[];
   /** Settles once they have (or after COVER_MASK_MS). */
   drawn: Promise<void>;
 }
 
 export class Covers {
   /** By frame: the parts of each slide it covers. */
-  private covers = new Map<Conn, Map<number, SlidePage[]>>();
+  private covers = new Map<Conn, Map<number, (SlidePage & { image?: string })[]>>();
+  /** Cover images by URL, decoded (null while decoding or if it failed). */
+  private images = new Map<string, ImageBitmap | null>();
   /** The slide each covering frame last said it has drawn. */
   private shown = new Map<Conn, number>();
   private waiters = new Set<() => void>();
@@ -35,19 +47,22 @@ export class Covers {
     "slide.setCovers": {
       handler: (conn, p) => {
         if (conn.surface !== "slide") return null;
-        const bySlide = new Map<number, SlidePage[]>();
+        const bySlide = new Map<number, (SlidePage & { image?: string })[]>();
         for (const c of Array.isArray(p.covers) ? p.covers : []) {
           if (typeof c !== "object" || c === null) continue;
           const slide = (c as { slide?: unknown }).slide;
           const rect = parseRect(c as Record<string, unknown>);
           if (typeof slide !== "number" || !Number.isInteger(slide) || slide < 1 || !rect) continue;
-          bySlide.set(slide, [...(bySlide.get(slide) ?? []), rect]);
+          const image = (c as { image?: unknown }).image;
+          const entry = typeof image === "string" && image.startsWith("data:image/") ? { ...rect, image } : rect;
+          bySlide.set(slide, [...(bySlide.get(slide) ?? []), entry]);
         }
         if (bySlide.size) this.covers.set(conn, bySlide);
         else {
           this.covers.delete(conn);
           this.release(conn);
         }
+        this.syncImages();
         this.check();
         return null;
       },
@@ -63,13 +78,45 @@ export class Covers {
   };
 
   /** What frames covering this slide, that haven't drawn it yet, cover. */
-  private pending(slide: number): SlidePage[] {
-    const out: SlidePage[] = [];
+  private pending(slide: number): CoverRect[] {
+    const out: CoverRect[] = [];
     for (const [conn, bySlide] of this.covers) {
       const rects = bySlide.get(slide);
-      if (rects && this.shown.get(conn) !== slide) out.push(...rects);
+      if (!rects || this.shown.get(conn) === slide) continue;
+      for (const { image, ...rect } of rects) {
+        const decoded = image ? this.images.get(image) : null;
+        out.push(decoded ? { ...rect, image: decoded } : rect);
+      }
     }
     return out;
+  }
+
+  /** Decode the images covers name now, and let go of ones none does. */
+  private syncImages() {
+    const wanted = new Set<string>();
+    for (const bySlide of this.covers.values())
+      for (const rects of bySlide.values()) for (const r of rects) if (r.image) wanted.add(r.image);
+    for (const [url, bitmap] of this.images) {
+      if (wanted.has(url)) continue;
+      bitmap?.close();
+      this.images.delete(url);
+    }
+    for (const url of wanted) {
+      if (this.images.has(url)) continue;
+      this.images.set(url, null);
+      const img = new Image();
+      img.src = url;
+      void img
+        .decode()
+        .then(() => createImageBitmap(img))
+        .then(
+          (bitmap) => {
+            if (this.images.has(url)) this.images.set(url, bitmap);
+            else bitmap.close();
+          },
+          () => {},
+        );
+    }
   }
 
   /** By frame: the slide it's kept out of sight until it has drawn. */
@@ -123,6 +170,7 @@ export class Covers {
   drop(conn: Conn) {
     this.release(conn);
     this.covers.delete(conn);
+    this.syncImages();
     this.shown.delete(conn);
     this.check();
   }

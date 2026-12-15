@@ -779,6 +779,22 @@
       seek(Number(m.t) * 1000, m.state === undefined ? null : m.state);
     } else if (m.cmd === "snapshot") {
       snapshotAt(m.t, Number(m.scale) || 1);
+    } else if (m.cmd === "still") {
+      // The page as it is now (no seeking, no pausing): what it will show
+      // first when it comes into sight, for Presio to stand in with until it
+      // has drawn there.
+      Promise.resolve(D.fonts && D.fonts.ready)
+        .then(function () {
+          return render(Number(m.scale) || 1);
+        })
+        .then(
+          function (url) {
+            post({ type: "still", id: m.id, url: url });
+          },
+          function () {
+            post({ type: "still", id: m.id, url: null });
+          }
+        );
     } else if (m.cmd === "drawn") {
       // Answered once this page has drawn a frame since it was asked: a
       // frame out of sight doesn't draw, so it says when one has shown.

@@ -174,7 +174,9 @@ interface Presio {
      *  frame shows on that slide is on screen (by default: as soon as it
      *  has handled the change). */
     setCovers(
-      covers: { slide: number; x: number; y: number; w: number; h: number }[],
+      /** image: what the frame will show there first (a data: image URL),
+       *  shown in place of the blank until it has drawn. */
+      covers: { slide: number; x: number; y: number; w: number; h: number; image?: string }[],
       ready?: (slide: number) => Promise<unknown> | void,
     ): void;
   };

@@ -71,6 +71,9 @@ export interface Player {
   /** Settles once it has drawn a frame since this was called (a player in
    *  a frame of its own, which draws nothing while out of sight). */
   drawn?(): Promise<void>;
+  /** What it shows now, as an image URL (an animation built ahead: its
+   *  first frame), or null. */
+  still?(): Promise<string | null>;
   /** The moment it will stop at, if any. */
   readonly holdAt?: number | null;
   /** HTML animations: the keyframes the page itself declares. */
