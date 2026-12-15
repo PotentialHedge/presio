@@ -40,10 +40,14 @@ const MAX_CANVAS_WIDTH = 8192;
 /** A still's width, device pixels: a thumbnail tile's, and a placeholder's. */
 export const STILL_WIDTH = 480;
 
-// Bound on the full-size renders kept, by area: the slide shown and the few
-// either side of it at a projector's size (a 4K slide is ~8 Mpx, 32 MB), and
-// the presenter's next-slide card's. Least recently used goes first.
-const CACHE_MAX_PIXELS = 48_000_000;
+// Bound on the full-size renders kept, by area: enough to hold the slide shown
+// and a comfortable working neighborhood on HiDPI/4K/5K displays (plus the
+// presenter's next-slide card) so stepping back never evicts and re-renders
+// heavy pages. Tighter on touch/mobile devices where memory is scarcer.
+const CACHE_MAX_PIXELS =
+  typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+    ? 48_000_000
+    : 96_000_000;
 
 // Bound on the stills kept. A 16:9 still is ~0.13 Mpx, so this holds every
 // page of a deck of a few hundred; past that the ones furthest from the slide

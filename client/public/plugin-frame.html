@@ -488,7 +488,7 @@
           var prev = !!(steps && steps.prev);
           if (next === stepClaim.next && prev === stepClaim.prev) return;
           stepClaim = { next: next, prev: prev };
-          if (capabilities.indexOf("steps") >= 0) fire("slide.setSteps", stepClaim);
+          if (capabilities.indexOf("steps") >= 0) fire("slide.setSteps", { next: next, prev: prev, slide: ctx.slide.current });
         },
         /** The presenter pressed next or previous while it was claimed. */
         onStep: function (cb) { return subscribe(stepListeners, cb); },

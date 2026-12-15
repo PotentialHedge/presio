@@ -232,6 +232,12 @@ export function runSlide() {
    *  whatever wasn't built ahead added in its place. */
   const build = (skipAhead = false) => {
     if (layer) {
+      // Release focus if an element inside the outgoing slide (e.g. a <video>
+      // or animation iframe) held it, so a demoted .ahead layer never traps keys.
+      if (document.activeElement instanceof HTMLElement && layer.el.contains(document.activeElement)) {
+        document.activeElement.blur();
+        (window.frameElement as HTMLElement | null)?.blur();
+      }
       // Silence and pause immediately. If the outgoing slide is adjacent to
       // the new one and consists solely of preloadable items (HTML animations /
       // videos), demote it straight into `ahead` so we don't destroy it and
@@ -250,6 +256,15 @@ export function runSlide() {
       ) {
         layer.el.classList.add("ahead");
         ahead.set(layer.slide, layer);
+        // Pre-seek hidden videos back to frame 0 in the background so stepping
+        // back to this slide starts instantaneously without a seek stall.
+        const demoted = layer;
+        setTimeout(() => {
+          if (ahead.get(demoted.slide) !== demoted) return;
+          for (const item of demoted.items) {
+            if (isVideo(item.p) && (item.player.time?.() ?? 0) > 0.05) item.player.seek?.(0);
+          }
+        }, 64);
       } else {
         layer.el.remove();
         pendingDestroy.push(layer);
