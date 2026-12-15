@@ -1,7 +1,9 @@
 // Reading a PDF the presenter picked or dropped, and storing it as a local
 // deck. Nothing here touches the network.
 
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { openPdf, destroyPdf } from "@/lib/pdf";
+import { stashOpenedPdf } from "@/lib/deckHandoff";
 import { sha256Hex } from "@/lib/analytics";
 import { idbPut, type LocalPresentation } from "@/lib/localStore";
 import { newLocalDeckId } from "@/lib/localId";
@@ -17,6 +19,8 @@ export interface ImportedPdf {
   totalSlides: number;
   /** The tool that made the PDF, for analytics only — never stored. */
   generator: PdfGenerator;
+  /** Kept open when `keepDoc` was requested so opening the deck skips a second parse. */
+  doc?: PDFDocumentProxy;
 }
 
 /**
@@ -32,7 +36,7 @@ export interface ImportedPdf {
  * detached. Hashing reads memory already in hand, so it adds no file I/O, and
  * only the digest ever leaves the browser.
  */
-export async function readPdfFile(file: File): Promise<ImportedPdf> {
+export async function readPdfFile(file: File, { keepDoc = false } = {}): Promise<ImportedPdf> {
   const buf = await file.arrayBuffer();
   const blob = new Blob([buf], { type: "application/pdf" });
   let sha256: string | undefined;
@@ -44,8 +48,8 @@ export async function readPdfFile(file: File): Promise<ImportedPdf> {
   const doc = await openPdf({ data: new Uint8Array(buf) });
   const totalSlides = doc.numPages;
   const generator = await pdfGenerator(doc);
-  destroyPdf(doc);
-  return { blob, sha256, filename: file.name.replace(/\.pdf$/i, ""), totalSlides, generator };
+  if (!keepDoc) destroyPdf(doc);
+  return { blob, sha256, filename: file.name.replace(/\.pdf$/i, ""), totalSlides, generator, ...(keepDoc ? { doc } : {}) };
 }
 
 /** Why storing a deck in this browser failed, in words a presenter can act on. */
@@ -73,7 +77,11 @@ export async function createLocalDeck(
       createdAt: Date.now(),
     });
   } catch {
+    if (pdf.doc) destroyPdf(pdf.doc);
     throw new Error(STORE_FAILED);
+  }
+  if (pdf.doc) {
+    stashOpenedPdf(id, { pdf: pdf.doc, filename: pdf.filename, totalSlides: pdf.totalSlides, blob: pdf.blob });
   }
   return id;
 }

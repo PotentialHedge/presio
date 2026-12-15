@@ -30,8 +30,9 @@ export class Steps {
     "slide.setSteps": {
       handler: (conn, p) => {
         // Only the presenter's steps hold the deck — or, with no presenter,
-        // this device's own (a handout).
+        // this device's own (a handout). Ignore stale claims from a previous slide.
         if (this.core.ctx.role !== "presenter" && !this.core.ctx.session.solo) return null;
+        if (typeof p.slide === "number" && p.slide !== this.core.ctx.slide.current) return null;
         const claim = { next: p.next === true, prev: p.prev === true };
         const prev = this.claims.get(conn);
         if (prev && prev.next === claim.next && prev.prev === claim.prev) return null;

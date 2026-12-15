@@ -14,10 +14,12 @@ export interface PreviewIssue {
 
 /** Extension → webview. */
 export type ToWebview =
-  /** The PDF's bytes: on open, and whenever the file changes on disk. */
+  /** The PDF (as a webview URI for local files, or raw bytes for virtual
+   *  filesystems): on open, and whenever the file changes on disk. */
   | {
       type: "deck";
-      bytes: Uint8Array;
+      bytes?: Uint8Array;
+      url?: string;
       filename: string;
       /** Stable per file: what plugins keep their per-deck state under. */
       id: string;

@@ -31,6 +31,7 @@ interface Ui {
 export type PageState = unknown;
 
 type FromFrame =
+  | { type: "needBlobs" }
   | { type: "ready"; restored: boolean; keyframes?: unknown }
   | { type: "keyframes"; times: unknown }
   | { type: "status"; t: number; playing: boolean; duration: number | null }
@@ -107,6 +108,9 @@ export class HtmlPlayer implements Player {
     if (e.source !== this.iframe.contentWindow || !e.data || e.data.presio !== "html") return;
     const m = e.data as FromFrame;
     switch (m.type) {
+      case "needBlobs":
+        this.send({ cmd: "blobs", blobs: this.p.blobs?.() ?? {} });
+        break;
       case "ready":
         this.ready = true;
         this.keyframes = cleanKeyframes(m.keyframes);

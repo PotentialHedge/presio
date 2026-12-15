@@ -16,12 +16,21 @@ import { parseRect, type Conn, type MethodTable, type SlidePage } from "./types"
  *  (ms): an animation reached before it has loaded can take this long. */
 export const COVER_MASK_MS = 600;
 
+/** How long a slide change waits for a pre-built covering frame to swap
+ *  atomically before hiding the frame and masking the PDF placeholder.
+ *  Pre-built slides respond over MessagePort in ~2–4 ms, so both PDF and
+ *  animation flip in one frame with zero blank-mask flash. */
+export const ATOMIC_SWAP_MS = 48;
+
 /** What masks a new page until the plugins covering it have drawn it. */
 export interface PageCover {
   /** Page fractions. */
   rects: SlidePage[];
   /** Settles once they have (or after COVER_MASK_MS). */
   drawn: Promise<void>;
+  /** Wait up to this many ms for `drawn` before painting the new PDF canvas
+   *  so pre-built media swaps atomically with no flash. */
+  atomicMs?: number;
 }
 
 export class Covers {
@@ -102,12 +111,19 @@ export class Covers {
 
   /** The mask for a new page of `slide`; null when nothing waits to cover it. */
   cover(slide: number): PageCover | null {
-    this.hold(slide);
     const rects = this.pending(slide);
-    if (!rects.length) return null;
+    if (!rects.length) {
+      this.hold(slide);
+      return null;
+    }
+    let settled = false;
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
     const drawn = new Promise<void>((resolve) => {
       const done = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        clearTimeout(holdTimer);
         this.waiters.delete(waiter);
         resolve();
       };
@@ -115,9 +131,16 @@ export class Covers {
         if (!this.pending(slide).length) done();
       };
       const timer = setTimeout(done, COVER_MASK_MS);
+      // Keep the covering frame visible during the short atomic-swap window
+      // so consecutive media slides (e.g. 36 -> 37) cross-swap directly with
+      // zero blank-frame flash. If the new slide isn't pre-built and takes
+      // longer, fall back to hiding the frame + masking the placeholder.
+      holdTimer = setTimeout(() => {
+        if (!settled) this.hold(slide);
+      }, ATOMIC_SWAP_MS);
       this.waiters.add(waiter);
     });
-    return { rects, drawn };
+    return { rects, drawn, atomicMs: ATOMIC_SWAP_MS };
   }
 
   drop(conn: Conn) {

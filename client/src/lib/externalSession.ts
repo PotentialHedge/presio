@@ -1,6 +1,6 @@
-import { openPdf, destroyPdf } from "./pdf";
+import { loadPdf } from "./pdf";
+import { stashOpenedPdf } from "./deckHandoff";
 import { setSessionAuth } from "@/lib/utils";
-import "@/lib/pdf"; // ensure the pdf.js worker is configured
 
 const LOAD_ERROR =
   "Couldn't load a PDF from that URL. Use a direct, public HTTPS link that allows cross-origin access (e.g. a GitHub raw or Pages URL).";
@@ -43,11 +43,10 @@ export async function loadExternalPdfMeta(rawUrl: string): Promise<ExternalPdfMe
   }
 
   let totalSlides: number;
+  let doc;
   try {
-    // Single GET, no range/streaming — see loadPdf() for the iOS rationale.
-    const doc = await openPdf({ url: url.href, disableRange: true, disableStream: true });
+    doc = await loadPdf(url.href);
     totalSlides = doc.numPages;
-    destroyPdf(doc);
   } catch (e) {
     // Surface the real cause (CORS, 404, parse error, iOS range bug) for
     // debugging; the user still gets the friendly, actionable message.
@@ -58,6 +57,8 @@ export async function loadExternalPdfMeta(rawUrl: string): Promise<ExternalPdfMe
   // Derive a display name from the last path segment, stripping a .pdf suffix.
   const lastSegment = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
   const filename = lastSegment.replace(/\.pdf$/i, "") || "Presentation";
+
+  stashOpenedPdf(url.href, { pdf: doc, filename, totalSlides });
 
   return { url: url.href, filename, totalSlides };
 }

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
-import { clearCache, destroyPdf, loadPdf, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
+import { clearCache, destroyPdf, loadPdf, preloadPdf, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
 import { loadDeckExtras, makeDeck, type Deck } from "@/lib/deck";
 import { fetchHandout, type HandoutInfo } from "@/lib/handouts";
 import { appOrigin } from "@/lib/origins";
@@ -56,6 +56,7 @@ export default function Handout() {
   useEffect(() => {
     let cancelled = false;
     let opened: Deck["pdf"] | null = null;
+    preloadPdf();
     (async () => {
       try {
         const handout = await fetchHandout(id);

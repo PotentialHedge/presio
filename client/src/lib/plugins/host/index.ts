@@ -474,7 +474,22 @@ export class PluginHost implements HostCore {
       case "call":
         if (typeof data.id !== "number") return;
         void dispatch(this.table, conn, data).then((reply) => {
-          if (this.conns.has(conn)) conn.port.postMessage(reply);
+          if (!this.conns.has(conn)) return;
+          // Transfer freshly-sliced buffers for deck.attachments / deck.bytes
+          // instead of structured-cloning 25+ MB a second time.
+          const transfer: Transferable[] = [];
+          if (reply.kind === "result") {
+            if (reply.method === "deck.bytes" && reply.result instanceof Uint8Array) {
+              transfer.push(reply.result.buffer);
+            } else if (reply.method === "deck.attachments" && Array.isArray(reply.result)) {
+              for (const item of reply.result) {
+                if (item && typeof item === "object" && "bytes" in item && item.bytes instanceof Uint8Array) {
+                  transfer.push(item.bytes.buffer);
+                }
+              }
+            }
+          }
+          conn.port.postMessage(reply, transfer);
         });
         return;
       case "result":

@@ -179,10 +179,21 @@ class Video implements Player {
       v.addEventListener("volumechange", () => {
         if (v.muted !== this.muted) hooks.mutedHere?.(v.muted);
       });
-      // While it plays, keys are the player's (Space pauses, arrows seek);
-      // paused, they are the deck's again.
+      // Slide navigation keys always move the deck: a focused autoplay/looping
+      // video must never trap the presenter on a slide. Space still toggles
+      // play/pause on a focused playing video (and pausing hands focus back).
+      const NAV_KEYS = new Set(["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageUp", "PageDown"]);
       v.addEventListener("keydown", (e) => {
-        if (!v.paused && e.key !== "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (NAV_KEYS.has(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          v.blur();
+          (window.frameElement as HTMLElement | null)?.blur();
+          hooks.key?.(e.key);
+          return;
+        }
+        if (!v.paused && e.key !== "Escape") e.stopPropagation();
       });
     }
     // Rate trimming should sound like a tape, not a vocoder.
@@ -263,7 +274,7 @@ class Video implements Player {
 
   autostart() {
     this.commanded = true;
-    this.v.currentTime = 0;
+    if (this.v.currentTime > 0.05) this.v.currentTime = 0;
     this.v.play().catch(noop);
   }
 

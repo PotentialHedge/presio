@@ -38,6 +38,8 @@ body { font: 13px/1.2 system-ui, -apple-system, sans-serif; }
 @keyframes media-appear { to { opacity: 1; } }
 
 /* One slide's items. The slides either side are built ahead, hidden, so
-   their media is already showing when they come up. */
+   their media is already showing when they come up. Opacity (not visibility:
+   hidden) keeps pre-built sandboxed iframes painted and composited so reveal
+   is an instant compositor flip with no blank-frame flash. */
 .slide { position: absolute; inset: 0; }
-.slide.ahead { visibility: hidden; }
+.slide.ahead { opacity: 0; pointer-events: none; z-index: -1; }

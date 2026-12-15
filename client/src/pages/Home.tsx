@@ -18,6 +18,7 @@ import { ScrollReveal } from "@/components/home/ScrollReveal";
 import { REPO_URL } from "@/components/home/links";
 import { idbPut, idbGet, idbDelete } from "@/lib/localStore";
 import { isDeckWatchSupported, PDF_PICKER_OPTIONS } from "@/lib/deckWatcher";
+import { destroyPdf } from "@/lib/pdf";
 import { createLocalDeck, readPdfFile, STORE_FAILED, type ImportedPdf } from "@/lib/deckImport";
 import { getSessionAuth, setSessionAuth, endSession } from "@/lib/utils";
 import { lsRemove, lsSetString, sessionKey, deckWatchKey } from "@/lib/storage";
@@ -292,7 +293,7 @@ export default function Home() {
       setUploading(true);
       setProgress(0);
       try {
-        const pdf = await readPdfFile(file);
+        const pdf = await readPdfFile(file, { keepDoc: true });
         setProgress(100);
         const { blob, sha256, filename, totalSlides, generator } = pdf;
 
@@ -301,6 +302,7 @@ export default function Home() {
         // a no-match drop adds no prompt or delay.
         const match = await matchReupload(filename, sha256, recents);
         if (match?.identical) {
+          destroyPdf(pdf.doc);
           // Byte-identical re-drop — the person most likely lost their link
           // rather than changed their deck. Reopen the existing presentation
           // and create nothing.
@@ -308,6 +310,7 @@ export default function Home() {
           return;
         }
         if (match) {
+          destroyPdf(pdf.doc);
           // Same name, different (or unverifiable) bytes: offer update vs.
           // create, defaulting to update, before anything exists server-side
           // or in IndexedDB.

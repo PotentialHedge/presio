@@ -104,6 +104,11 @@
     if (blobUrls[path]) return blobUrls[path];
     var file = files[path];
     if (!file) return null;
+    if (file._blob) {
+      blobUrls[path] = URL.createObjectURL(file._blob);
+      blobPaths[blobUrls[path]] = path;
+      return blobUrls[path];
+    }
     var ext = extOf(path);
     // Claim the slot first, so a stylesheet that imports itself ends.
     blobUrls[path] = "about:blank";
@@ -754,7 +759,7 @@
   };
   if (embedded) ui = { controls: false, delegate: true, interactive: false, sync: false, share: false };
 
-  W.addEventListener("message", function (e) {
+  function onParentMessage(e) {
     if (e.source !== W.parent || !e.data || e.data.presio !== "html") return;
     var m = e.data;
     if (m.cmd === "play") setPlaying(true);
@@ -780,12 +785,12 @@
     } else if (m.cmd === "snapshot") {
       snapshotAt(m.t, Number(m.scale) || 1);
     }
-  });
+  }
 
   // Keys the animation doesn't use go to the deck (slide navigation), so a
   // click into the animation doesn't take the arrow keys away.
   var NAV_KEYS = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1 };
-  W.addEventListener("keydown", function (e) {
+  function onNavKey(e) {
     if (!embedded || e.defaultPrevented || !NAV_KEYS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.localName || ""))) return;
@@ -793,15 +798,19 @@
     realSetTimeout(function () {
       if (!e.defaultPrevented) post({ type: "key", key: e.key });
     }, 0);
-  });
-
-  // Paused, input still draws a frame (on frozen time), so the page can
-  // respond to a hover or a drag.
-  ["pointerdown", "pointermove", "pointerup", "wheel", "keydown"].forEach(function (type) {
-    W.addEventListener(type, function () {
-      if (!clock.playing) renderOnce = true;
-    }, true);
-  });
+  }
+  function onPausedInput() {
+    if (!clock.playing) renderOnce = true;
+  }
+  function attachWindowListeners() {
+    W.addEventListener("message", onParentMessage);
+    W.addEventListener("keydown", onNavKey);
+    // Paused, input still draws a frame (on frozen time), so the page can
+    // respond to a hover or a drag.
+    ["pointerdown", "pointermove", "pointerup", "wheel", "keydown"].forEach(function (type) {
+      W.addEventListener(type, onPausedInput, true);
+    });
+  }
 
   // --- Controls ---
 
@@ -1363,9 +1372,6 @@
     muted = !!saved.muted;
   }
   var html = files[entry] ? textOf(files[entry]) : "<!doctype html><p>Missing " + entry + "</p>";
-  // Written in place of this script, so the page's own scripts run after the
-  // patches above, on the clock.
-  D.write(rewriteHtml(html));
 
   function start() {
     syncAnimations();
@@ -1391,6 +1397,43 @@
     });
     share();
   }
-  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", start);
-  else start();
+
+  var needBlobs = false;
+  for (var fk in files) {
+    if (Object.prototype.hasOwnProperty.call(files, fk) && files[fk] && files[fk].blob) {
+      needBlobs = true;
+      break;
+    }
+  }
+
+  if (needBlobs && embedded) {
+    // Wait for the parent to hand over zero-copy binary Blobs before writing
+    // the animation document (skips base64 encoding/decoding of multi-MB MP4s).
+    W.addEventListener("message", function onBlobs(e) {
+      if (e.source !== W.parent || !e.data || e.data.presio !== "html" || e.data.cmd !== "blobs") return;
+      W.removeEventListener("message", onBlobs);
+      var incoming = e.data.blobs || {};
+      for (var bk in incoming) {
+        if (Object.prototype.hasOwnProperty.call(incoming, bk)) {
+          var bn = normalize(bk);
+          if (bn && files[bn]) files[bn]._blob = incoming[bk];
+        }
+      }
+      D.open();
+      // D.open() clears window event listeners in some engines; re-attach.
+      attachWindowListeners();
+      D.write(rewriteHtml(html));
+      D.close();
+      if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", start);
+      else start();
+    });
+    post({ type: "needBlobs" });
+  } else {
+    attachWindowListeners();
+    // Written in place of this script, so the page's own scripts run after the
+    // patches above, on the clock.
+    D.write(rewriteHtml(html));
+    if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", start);
+    else start();
+  }
 })();

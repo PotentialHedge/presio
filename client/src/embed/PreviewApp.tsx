@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, GalleryHorizontalEnd, NotebookText, TriangleAlert } from "lucide-react";
-import { clearCache, destroyPdf, loadPdfData, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
+import { clearCache, destroyPdf, loadPdf, loadPdfData, preloadPdf, renderPageInto, SLIDE_AHEAD } from "@/lib/pdf";
 import { loadDeckExtras, makeDeck, type Deck } from "@/lib/deck";
 import { inspectAttachments } from "@/lib/inspectAttachments";
 import { DEFAULT_KEYMAP, isEditableTarget, matchesBinding } from "@/lib/keymap";
@@ -59,30 +59,40 @@ export function PreviewApp() {
   // just saved. The old one is freed once the new one is showing.
   const loadedRef = useRef<Loaded | null>(null);
   const hostRef = useRef<PluginHost | null>(null);
-  const show = useCallback(async (bytes: Uint8Array, filename: string, id: string, edit = false) => {
+  const show = useCallback(async (source: { bytes?: Uint8Array; url?: string }, filename: string, id: string, edit = false) => {
     let pdf;
     try {
-      // A copy: pdf.js takes the buffer over.
-      pdf = await loadPdfData(bytes.slice());
+      // A copy for raw bytes: pdf.js takes the buffer over.
+      pdf = source.url ? await loadPdf(source.url) : await loadPdfData(source.bytes!.slice());
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setLoadError(message);
       post({ type: "loadError", message });
       return;
     }
-    const extras = await loadDeckExtras(pdf);
     const prev = loadedRef.current;
     clearCache();
     // Same pages, edited: plugins keep what they hang off them.
     if (edit) hostRef.current?.expectDeckEdit();
-    const next = { deck: makeDeck(pdf, "", filename, extras), id };
+    // Show slide 1 immediately; extras (links, sections, attachments) and
+    // sidecar diagnostics load in the background after first paint instead of
+    // blocking on pageAnnotations' 1500ms first-paint wait.
+    const next = { deck: makeDeck(pdf, source.url ?? "", filename), id };
     loadedRef.current = next;
     setLoaded(next);
     setLoadError(null);
     if (prev && prev.deck.pdf !== pdf) destroyPdf(prev.deck.pdf);
 
+    const extras = await loadDeckExtras(pdf).catch(() => null);
+    if (loadedRef.current !== next) return;
+    if (extras) {
+      const withExtras = { deck: makeDeck(pdf, source.url ?? "", filename, extras), id };
+      loadedRef.current = withExtras;
+      setLoaded(withExtras);
+    }
+
     const report = await inspectAttachments(pdf).catch(() => null);
-    if (loadedRef.current !== next || !report) return;
+    if (loadedRef.current?.deck.pdf !== pdf || !report) return;
     setHasNotes(report.pages.some((p) => !!p.notes?.previewText?.trim()));
     const found: PreviewIssue[] = [];
     const attachments = [...report.pages.flatMap((p) => [...(p.notes ? [p.notes] : []), ...p.media]), ...report.orphans];
@@ -103,7 +113,7 @@ export function PreviewApp() {
         const now = loadedRef.current;
         if (!now) throw new Error("No deck is open");
         await saveDeck(bytes);
-        await show(bytes, now.deck.filename, now.id, true);
+        await show({ bytes }, now.deck.filename, now.id, true);
       },
       [show]
     ),
@@ -115,13 +125,16 @@ export function PreviewApp() {
   useEffect(
     () =>
       onMessage((m) => {
-        if (m.type === "deck") void show(m.bytes, m.filename, m.id);
+        if (m.type === "deck") void show({ bytes: m.bytes, url: m.url }, m.filename, m.id);
         else if (m.type === "goTo") setSlide(m.slide);
         else if (m.type === "openInPresio") post({ type: "openInPresio", slide: currentRef.current });
       }),
     [show, currentRef]
   );
-  useEffect(() => post({ type: "ready" }), []);
+  useEffect(() => {
+    preloadPdf();
+    post({ type: "ready" });
+  }, []);
 
   useEffect(() => {
     setViewState({ slide: current, notes: notesChoice, thumbnails: showThumbs, notesHeight, thumbsHeight });

@@ -199,10 +199,77 @@ export function runSlide() {
   /** Still around: shown, or built ahead. */
   const live = (item: Item) => item.layer.items.includes(item) && (item.layer === layer || ahead.get(item.layer.slide) === item.layer);
 
+  // Deferred teardown + ahead-building so revealing a pre-built slide never
+  // stalls the frame with base64/srcdoc construction or iframe destruction.
+  let aheadRaf = 0;
+  let aheadTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingDestroy: Layer[] = [];
+  const flushDeferred = () => {
+    cancelAnimationFrame(aheadRaf);
+    clearTimeout(aheadTimer);
+    aheadRaf = 0;
+    aheadTimer = undefined;
+    const toDestroy = pendingDestroy;
+    pendingDestroy = [];
+    for (const l of toDestroy) destroyLayer(l);
+  };
+  const scheduleAhead = () => {
+    cancelAnimationFrame(aheadRaf);
+    clearTimeout(aheadTimer);
+    aheadRaf = requestAnimationFrame(() => {
+      aheadRaf = 0;
+      aheadTimer = setTimeout(() => {
+        aheadTimer = undefined;
+        const toDestroy = pendingDestroy;
+        pendingDestroy = [];
+        for (const l of toDestroy) destroyLayer(l);
+        buildAhead();
+      }, 0);
+    });
+  };
+
   /** Show the current slide: the one built ahead when there is one, with
    *  whatever wasn't built ahead added in its place. */
-  const build = () => {
-    if (layer) destroyLayer(layer);
+  const build = (skipAhead = false) => {
+    if (layer) {
+      // Release focus if an element inside the outgoing slide (e.g. a <video>
+      // or animation iframe) held it, so a demoted .ahead layer never traps keys.
+      if (document.activeElement instanceof HTMLElement && layer.el.contains(document.activeElement)) {
+        document.activeElement.blur();
+        (window.frameElement as HTMLElement | null)?.blur();
+      }
+      // Silence and pause immediately. If the outgoing slide is adjacent to
+      // the new one and consists solely of preloadable items (HTML animations /
+      // videos), demote it straight into `ahead` so we don't destroy it and
+      // immediately rebuild it from scratch 16ms later.
+      for (const item of layer.items) {
+        item.player.setMuted(true);
+        item.player.command("pause", -1);
+        item.applied = 0;
+        item.done = false;
+      }
+      if (
+        Math.abs(layer.slide - slide) === 1 &&
+        layer.items.length > 0 &&
+        layer.items.every((i) => preloadable(i.p)) &&
+        !ahead.has(layer.slide)
+      ) {
+        layer.el.classList.add("ahead");
+        ahead.set(layer.slide, layer);
+        // Pre-seek hidden videos back to frame 0 in the background so stepping
+        // back to this slide starts instantaneously without a seek stall.
+        const demoted = layer;
+        setTimeout(() => {
+          if (ahead.get(demoted.slide) !== demoted) return;
+          for (const item of demoted.items) {
+            if (isVideo(item.p) && (item.player.time?.() ?? 0) > 0.05) item.player.seek?.(0);
+          }
+        }, 64);
+      } else {
+        layer.el.remove();
+        pendingDestroy.push(layer);
+      }
+    }
     menuFor = null;
     const built = ahead.get(slide);
     ahead.delete(slide);
@@ -232,23 +299,34 @@ export function runSlide() {
       item.player.setIndependent?.(independent(item.p));
       if (!presenter && pages?.slide === slide && item.p.id in pages.states) item.player.setState?.(pages.states[item.p.id]);
     }
-    applyState();
-    applyAudio();
+    applyState(true);
+    applyAudio(true);
     for (const item of items) update(item);
-    buildAhead();
+    if (!skipAhead) scheduleAhead();
     claimSteps();
   };
 
   /** Take the shown slide's media away, building nothing in its place (yet). */
   const clearShown = () => {
-    if (layer) destroyLayer(layer);
+    cancelAnimationFrame(aheadRaf);
+    clearTimeout(aheadTimer);
+    if (layer) {
+      for (const item of layer.items) {
+        item.player.setMuted(true);
+        item.player.command("pause", -1);
+      }
+      layer.el.remove();
+      pendingDestroy.push(layer);
+    }
     layer = null;
     items = [];
     menuFor = null;
     claimSteps();
   };
 
-  /** The slides either side, built hidden; anything else built ahead goes. */
+  /** The slides either side, built hidden one per idle turn so background
+   *  video/animation loading never stalls incoming next/prev commands;
+   *  anything else built ahead goes. */
   const buildAhead = () => {
     const want = [slide + 1, slide - 1].filter((n) => (placements.get(n) ?? []).some(preloadable));
     for (const [n, l] of ahead) {
@@ -256,10 +334,21 @@ export function runSlide() {
       destroyLayer(l);
       ahead.delete(n);
     }
-    for (const n of want) if (!ahead.has(n)) ahead.set(n, createLayer(n, true));
+    const missing = want.find((n) => !ahead.has(n));
+    if (missing === undefined) return;
+    ahead.set(missing, createLayer(missing, true));
+    // Yield a turn before building the next adjacent slide so user input
+    // always preempts background preloading.
+    if (want.some((n) => !ahead.has(n))) {
+      aheadTimer = setTimeout(() => {
+        aheadTimer = undefined;
+        buildAhead();
+      }, 32);
+    }
   };
 
   const dropAhead = () => {
+    flushDeferred();
     for (const l of ahead.values()) destroyLayer(l);
     ahead.clear();
   };
@@ -269,7 +358,7 @@ export function runSlide() {
    *  (two autoplay videos side by side both play; a handout has no
    *  presenter to start anything), unless a command for it came first. A
    *  viewer running an animation themselves takes no commands for it. */
-  const applyState = () => {
+  const applyState = (quiet = false) => {
     const current = state?.slide === slide ? state : null;
     for (const item of items) {
       const own = !presenter && independent(item.p);
@@ -291,13 +380,13 @@ export function runSlide() {
         }
       }
     }
-    for (const item of items) update(item);
+    if (!quiet) for (const item of items) update(item);
   };
 
-  const applyAudio = () => {
+  const applyAudio = (quiet = false) => {
     const muted = mutedHere(audio);
     for (const item of items) item.player.setMuted(muted);
-    for (const item of items) update(item);
+    if (!quiet) for (const item of items) update(item);
   };
 
   // --- Presenter controls, on each item ---
@@ -451,9 +540,12 @@ export function runSlide() {
   const settleDrawn = () => {
     drawnWaiters = drawnWaiters.filter((check) => !check());
   };
-  /** Settles once slide `s` shows its media (or the deck has moved on). */
-  const drawn = (s: number) =>
-    new Promise<void>((resolve) => {
+  /** Settles once slide `s` shows its media (or the deck has moved on).
+   *  Returns undefined synchronously when already ready so the runtime can
+   *  signal slide.shown in the same frame with zero cover-mask flash. */
+  const drawn = (s: number): Promise<void> | void => {
+    if (slide !== s || (layer?.slide === s && items.every((i) => i.player.ready))) return;
+    return new Promise<void>((resolve) => {
       const check = () => {
         const done = slide !== s || (layer?.slide === s && items.every((i) => i.player.ready));
         if (done) resolve();
@@ -461,6 +553,7 @@ export function runSlide() {
       };
       if (!check()) drawnWaiters.push(check);
     });
+  };
 
   const update = (item: Item) => {
     if (!live(item)) return;
@@ -646,7 +739,10 @@ export function runSlide() {
     clearTimeout(settle);
     if (flipping && !ahead.has(slide)) {
       clearShown();
-      settle = setTimeout(build, FLIP_MS);
+      settle = setTimeout(() => build(), FLIP_MS);
+    } else if (flipping) {
+      build(true);
+      settle = setTimeout(scheduleAhead, FLIP_MS);
     } else {
       build();
     }
