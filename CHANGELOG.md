@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.1.0](https://github.com/PotentialHedge/presio/compare/v3.0.0...v3.1.0) (2026-12-15)
+
+
+### Features
+
+* ⌥←/⌥→ jump between a deck's sections ([eb3acab](https://github.com/PotentialHedge/presio/commit/eb3acabfa1b2e70da7b88568936a34f83618b2c9))
+* controller links that sign in, screen wake lock, zoom shown to the audience ([#172](https://github.com/PotentialHedge/presio/issues/172)) ([d085c58](https://github.com/PotentialHedge/presio/commit/d085c58094d6ed4295bdaeeab2a43667db0b9f71))
+* handout links — share a deck for anyone to page through alone ([#182](https://github.com/PotentialHedge/presio/issues/182)) ([c7b1022](https://github.com/PotentialHedge/presio/commit/c7b1022f5af8362f44a00123f6ac916412b76b77))
+* **media:** keyframes for videos and HTML animations; no placeholder flash on slide change ([#178](https://github.com/PotentialHedge/presio/issues/178)) ([76db3d2](https://github.com/PotentialHedge/presio/commit/76db3d20d671d9cdba6853efaa38230d8ac4b47a))
+* **vscode:** Open in Presio button in the preview ([8679ec6](https://github.com/PotentialHedge/presio/commit/8679ec609766c311de9e51fd7257595b7603162a))
+* **vscode:** open Presio decks in the preview by default ([8bd0a87](https://github.com/PotentialHedge/presio/commit/8bd0a87b3e60e7a60605364ba4000fe2952d5117))
+* **vscode:** preview Presio decks in VS Code with Presio's renderer ([2539114](https://github.com/PotentialHedge/presio/commit/25391149c698b6ca424695e11a4eae678f234386))
+* **vscode:** resizable notes and thumbnails panels ([4a9f0c1](https://github.com/PotentialHedge/presio/commit/4a9f0c192a2cd580ce3799ca8b4236a28c219ea4))
+* **vscode:** trackpad pinch and ⌘-scroll zoom; notes panel opens only for decks with notes ([#180](https://github.com/PotentialHedge/presio/issues/180)) ([71c5411](https://github.com/PotentialHedge/presio/commit/71c541149b50de6f9b26cd8eab58cb74a1c98dcd))
+
+
+### Bug Fixes
+
+* **vscode:** hover outlines an off toggle instead of filling it; drop the status bar slide number ([64a62ed](https://github.com/PotentialHedge/presio/commit/64a62ed0a51985ce776aacb20d37da186d30da6d))
+* **vscode:** one toggle style for the footer, with an on state unlike hover ([c8af710](https://github.com/PotentialHedge/presio/commit/c8af710dadaf59e4233605742f071239e092fa7c))
+* **vscode:** plugin settings changes reach the plugins; footer layout ([059a63c](https://github.com/PotentialHedge/presio/commit/059a63c2cf4e28514757678d7beada55c7de655f))
+
+
+### Performance Improvements
+
+* instant slide switching, zero-flash atomic swap, progressive loading, and fast VS Code preview ([#185](https://github.com/PotentialHedge/presio/issues/185)) ([df105c8](https://github.com/PotentialHedge/presio/commit/df105c8ad6a67852c317c4c2fcb48b8d3dfb6fde))
+* render slides ahead, background stills, and stop copying the whole PDF per attachment ([#183](https://github.com/PotentialHedge/presio/issues/183)) ([18525cd](https://github.com/PotentialHedge/presio/commit/18525cdf7843ab0d30a6b79f53ffbec99843a5f7))
+
 ## [3.0.0](https://github.com/PotentialHedge/presio/compare/v2.0.0...v3.0.0) (2026-11-16)
 
 
