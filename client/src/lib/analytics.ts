@@ -14,8 +14,30 @@ declare global {
         options?: { tags?: Record<string, string>; fingerprint?: string[] }
       ) => Promise<void>;
     };
+    presioBeforeSend?: (type: string, payload: Record<string, unknown>) => Record<string, unknown>;
   }
 }
+
+// Query parameters worth measuring. Everything else is dropped, because URLs
+// also carry a deck's address (/present?from=) and controller tokens (/start?t=).
+const KEPT_PARAMS = /^(role|plugins|ref|utm_\w+)$/;
+
+function cleanUrl(value: unknown): unknown {
+  if (typeof value !== "string" || !value.includes("?")) return value;
+  const [path, query] = value.split("#")[0].split(/\?(.*)/s);
+  const kept = new URLSearchParams([...new URLSearchParams(query)].filter(([key]) => KEPT_PARAMS.test(key))).toString();
+  return kept ? `${path}?${kept}` : path;
+}
+
+// The tracker passes every payload through here (data-before-send in
+// index.html). It attaches document.title, which names the open deck.
+const beforeSend: Window["presioBeforeSend"] = (_type, payload) => ({
+  ...payload,
+  ...("title" in payload ? { title: "Presio" } : {}),
+  ...("url" in payload ? { url: cleanUrl(payload.url) } : {}),
+  ...("referrer" in payload ? { referrer: cleanUrl(payload.referrer) } : {}),
+});
+if (typeof window !== "undefined") window.presioBeforeSend = beforeSend;
 
 export function track(name: string, data?: Record<string, unknown>) {
   try {
@@ -36,7 +58,9 @@ export function captureException(error: unknown, tags?: Record<string, string>) 
   }
 }
 
-// Session recording (Umami's recorder.js, rrweb underneath). Not in
+// Session recording (Umami's recorder.js, rrweb underneath). Elements showing a
+// deck's name, and the file inputs it's picked with, carry `rr-block`, and
+// <title> `rr-mask`, to stay out of it. Not in
 // index.html: it watches every DOM mutation, which a viewer — repainting the
 // slide for a whole talk on whatever device the audience brought — shouldn't
 // pay for, and the audience isn't who we're studying. So it's injected only

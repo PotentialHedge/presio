@@ -28,7 +28,7 @@ export function ConfirmReuploadDialog({
     <DialogOverlay onClose={onClose}>
       <div className="space-y-2 text-center">
         <h2 className="text-lg font-semibold">
-          Update &quot;{filename}&quot;?
+          Update &quot;<span className="rr-block">{filename}</span>&quot;?
         </h2>
         <p className="text-sm text-muted-foreground">
           You already have a presentation with this name

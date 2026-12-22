@@ -28,6 +28,9 @@ import { useContainedCanvasRect } from "@/hooks/useContainedCanvasRect";
 import { useElementSize } from "@/hooks/useElementSize";
 import { signInWithPassphrase } from "@/lib/sessionAuth";
 
+// iPhones only let a <video> go fullscreen, never the page.
+const canFullscreen = !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+
 export function ViewerView({
   id,
   local,
@@ -122,10 +125,12 @@ export function ViewerView({
   );
 
   const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen();
+    if (!canFullscreen) return;
+    // Either can be refused by the browser; the viewer just stays as it is.
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else {
       track("viewer-fullscreen");
-      void document.documentElement.requestFullscreen();
+      document.documentElement.requestFullscreen().catch(() => {});
     }
   }, []);
 
@@ -150,7 +155,9 @@ export function ViewerView({
           ...(outOfSync ? [{ id: "resync", title: "Follow the presenter again", category: "Navigation", icon: RotateCw, keywords: "sync", run: onResync }] : []),
         ]
       : []),
-    { id: "fullscreen", title: isFullscreen ? "Exit fullscreen" : "Enter fullscreen", category: "Viewer", icon: isFullscreen ? Minimize : Maximize, shortcut: "F", run: toggleFullscreen },
+    ...(canFullscreen
+      ? [{ id: "fullscreen", title: isFullscreen ? "Exit fullscreen" : "Enter fullscreen", category: "Viewer", icon: isFullscreen ? Minimize : Maximize, shortcut: "F", run: toggleFullscreen }]
+      : []),
     { id: "switchToController", title: "Switch to the controller", category: "Viewer", icon: MonitorCog, keywords: "present take control", run: () => switchToController() },
     { id: "home", title: "Back to home", category: "Viewer", icon: House, run: () => navigate("/") },
     ...plugins.plugins.filter((p) => runsOnViewer(p.manifest)).map((p): AppCommand => {
@@ -336,16 +343,18 @@ export function ViewerView({
               Switch to Controller
             </Button>
             <DownloadButton deck={deck} plugins={plugins.host} variant="outline" size="default" block />
-            <Button
-              className="w-full"
-              variant="outline"
-              onClick={() => {
-                toggleFullscreen();
-                setMenuOpen(false);
-              }}
-            >
-              {isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
-            </Button>
+            {canFullscreen && (
+              <Button
+                className="w-full"
+                variant="outline"
+                onClick={() => {
+                  toggleFullscreen();
+                  setMenuOpen(false);
+                }}
+              >
+                {isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
+              </Button>
+            )}
             <Button className="w-full" variant="outline" onClick={() => navigate("/")}>
               Back to Home
             </Button>

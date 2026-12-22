@@ -942,7 +942,7 @@ export function ControllerView({
         ref={replaceFileRef}
         type="file"
         accept=".pdf,application/pdf"
-        className="hidden"
+        className="rr-block hidden"
         data-testid="deck-replace-input"
         onChange={(e) => {
           onReplacePicked(e.target.files?.[0]);

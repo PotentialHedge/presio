@@ -36,7 +36,7 @@ export function RecentDeckList({
               type="button"
               aria-label={`Open ${r.filename}`}
               onClick={() => onOpen(r)}
-              className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home2-accent)]"
+              className="rr-block min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--home2-accent)]"
             >
               <p className="truncate text-sm font-medium">{r.filename}</p>
               <p className="text-xs text-muted-foreground">
