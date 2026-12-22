@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/PotentialHedge/presio/compare/v3.1.0...v3.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep deck names out of analytics, and fullscreen off where it can't work ([#188](https://github.com/PotentialHedge/presio/issues/188)) ([e16909f](https://github.com/PotentialHedge/presio/commit/e16909fe70e8faa9134610927fc7ee62bafda0f5))
+
 ## [3.1.0](https://github.com/PotentialHedge/presio/compare/v3.0.0...v3.1.0) (2026-12-15)
 
 
