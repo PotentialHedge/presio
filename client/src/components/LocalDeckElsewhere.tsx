@@ -122,7 +122,7 @@ export function LocalDeckElsewhere({ requestedRole }: { requestedRole: string })
             ref={inputRef}
             type="file"
             accept="application/pdf"
-            className="hidden"
+            className="rr-block hidden"
             onChange={(e) => {
               void onFile(e.target.files?.[0]);
               e.target.value = "";

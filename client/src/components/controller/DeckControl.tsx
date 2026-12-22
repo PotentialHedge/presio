@@ -188,7 +188,7 @@ export function DeckControl({
           // h-8 and px-2.5 match the header buttons; md and up widens the
           // padding so the drop target reads as a target, not just another
           // button.
-          "flex h-8 min-w-0 max-w-[16rem] items-center gap-1.5 rounded-md border border-dashed px-2.5 text-xs transition-colors md:px-4",
+          "rr-block flex h-8 min-w-0 max-w-[16rem] items-center gap-1.5 rounded-md border border-dashed px-2.5 text-xs transition-colors md:px-4",
           dragging
             ? "border-primary/60 bg-primary/10 text-foreground"
             : "border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground"

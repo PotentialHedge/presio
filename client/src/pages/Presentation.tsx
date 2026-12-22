@@ -865,8 +865,6 @@ export default function Presentation() {
       }
 
       track("deck-replace", {
-        filename,
-        sha256,
         size: file.size,
         slides: totalSlides,
         mode: local ? "local" : "server",

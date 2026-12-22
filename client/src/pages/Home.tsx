@@ -222,8 +222,6 @@ export default function Home() {
         rs.map((r) => (r.id === target.id ? { ...r, filename, totalSlides, sha256 } : r))
       );
       track("deck-replace", {
-        filename,
-        sha256,
         size: file.size,
         slides: totalSlides,
         mode: target.kind === "local" ? "local" : "server",
@@ -272,12 +270,9 @@ export default function Home() {
       // either way, so the controller's live-reload control can turn watching
       // on later without asking for the file again.
       lsSetString(deckWatchKey(id), p.handle && hotReload ? "prompt" : "off");
-      // Counted only once the deck is durably stored; the analytics sink
-      // timestamps each event, so two uploads of the same filename can be
-      // compared by hash to spot recompiled vs. re-uploaded decks.
+      // Counted only once the deck is durably stored. Never send anything that
+      // identifies the deck (its name, its hash): it's local to this browser.
       track("upload", {
-        filename: p.filename,
-        sha256: p.sha256,
         size: p.file.size,
         slides: p.totalSlides,
         ...p.generator,
@@ -589,7 +584,7 @@ export default function Home() {
                   id="home2-file-input"
                   type="file"
                   accept=".pdf"
-                  className="hidden"
+                  className="rr-block hidden"
                   onChange={onFileSelect}
                 />
               </div>
@@ -726,7 +721,7 @@ export default function Home() {
         ref={replaceInputRef}
         type="file"
         accept=".pdf,application/pdf"
-        className="hidden"
+        className="rr-block hidden"
         data-testid="recents-replace-input"
         onChange={(e) => {
           const file = e.target.files?.[0];

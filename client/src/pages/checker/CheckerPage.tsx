@@ -285,7 +285,7 @@ export default function CheckerPage() {
               <input
                 type="file"
                 accept=".pdf,application/pdf"
-                className="sr-only"
+                className="rr-block sr-only"
                 onChange={onFileSelect}
                 disabled={loading}
               />
@@ -330,7 +330,7 @@ export default function CheckerPage() {
               >
                 ← New file
               </button>
-              <span className="text-sm font-medium truncate max-w-[20ch]">{filename}</span>
+              <span className="rr-block text-sm font-medium truncate max-w-[20ch]">{filename}</span>
               <span className="text-xs text-muted-foreground">{report.pageCount} pages</span>
               <div className="flex items-center gap-2 ml-auto flex-wrap">
                 <SummaryChip label="total" count={report.summary.total} />

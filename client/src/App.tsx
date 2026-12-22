@@ -34,12 +34,14 @@ function OriginGuard({ children }: { children: React.ReactNode }) {
 
 /** Starts session recording on any page but a presentation, which decides
  *  for itself once its role settles — viewers are never recorded — and a
- *  handout, which is someone's audience too. The viewer origin serves nothing
+ *  handout, which is someone's audience too. /start and /present redirect at
+ *  once, and a recording would keep their full URL (a controller token, a
+ *  deck's address), so they wait too. The viewer origin serves nothing
  *  else, so it never records at all. */
 function SessionRecording() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!onViewerOrigin && !/^\/(s|h)\/[^/]+\/?$/.test(pathname)) startRecording();
+    if (!onViewerOrigin && !/^\/((s|h)\/[^/]+\/?$|start\/|present\b)/.test(pathname)) startRecording();
   }, [pathname]);
   return null;
 }

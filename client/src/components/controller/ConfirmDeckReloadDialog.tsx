@@ -30,7 +30,7 @@ export function ConfirmDeckReloadDialog({
           {source === "watch" ? "Deck updated on disk" : "New version published"}
         </h2>
         <p className="text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{filename || "This deck"}</span>{" "}
+          <span className="rr-block font-medium text-foreground">{filename || "This deck"}</span>{" "}
           {source === "watch"
             ? "was recompiled."
             : "changed at its source link."}{" "}
