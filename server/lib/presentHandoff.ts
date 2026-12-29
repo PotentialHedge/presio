@@ -162,7 +162,7 @@ export async function updatePresentDeck(
   if (!row.pdf_path) {
     return { ok: false, status: 400, error: "This presentation's PDF is not hosted on the server" };
   }
-  const replaced = await replaceHostedPdf(supabase, row, { buffer: opts.buffer, totalSlides, filename: rawName ? filename : undefined });
+  const replaced = await replaceHostedPdf(supabase, row, { buffer: opts.buffer, totalSlides, filename });
   if (!replaced.ok) return replaced;
 
   // Everyone in the room reloads the new bytes live, as with any other replacement.

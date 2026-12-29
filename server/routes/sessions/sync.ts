@@ -41,7 +41,7 @@ async function liveSyncedCount(supabase: SupabaseClient, userId: string, exceptI
  * Before a share: whether the user has room for one more synced deck. Answers
  * and returns false when not.
  */
-async function hasRoom(supabase: SupabaseClient, res: express.Response, userId: string, exceptId?: string): Promise<boolean> {
+export async function hasRoom(supabase: SupabaseClient, res: express.Response, userId: string, exceptId?: string): Promise<boolean> {
   const live = await liveSyncedCount(supabase, userId, exceptId);
   if (live === null) {
     res.status(500).json({ error: "Failed to check presentation limit" });
@@ -63,6 +63,74 @@ async function hasRoom(supabase: SupabaseClient, res: express.Response, userId: 
 async function overshot(supabase: SupabaseClient, userId: string): Promise<boolean> {
   const after = await liveSyncedCount(supabase, userId);
   return after !== null && after > MAX_CONCURRENT_PRESENTATIONS;
+}
+
+interface NewDeck {
+  buffer: Buffer;
+  filename: string;
+  totalSlides: number;
+  userId: string | null;
+  currentSlide?: number | null;
+  /** Where the PDF was fetched from, for one opened from a GitHub link. */
+  source?: { source_url: string; source_sha256: string };
+}
+
+/**
+ * Stores a PDF and creates its synced presentation, undoing both if a step
+ * fails or the owner turns out to be over the cap. Callers check hasRoom first.
+ */
+export async function hostDeck(
+  supabase: SupabaseClient,
+  { buffer, filename, totalSlides, userId, currentSlide, source }: NewDeck,
+): Promise<{ ok: true; id: string; controllerToken: string } | { ok: false; status: number; error: string; code?: string }> {
+  // The row is inserted before the upload because the code it reserves is
+  // also the object path. It starts as a local placeholder, so a failed
+  // upload can never leave a synced row pointing at a PDF that isn't there.
+  const controllerToken = nanoid(24);
+  const id = await insertSession(supabase, {
+    pdf_path: "",
+    filename,
+    total_slides: totalSlides,
+    controller_token: controllerToken,
+    // Minted on first need instead (POST /api/sessions/:id/passphrase):
+    // most decks are never co-presented.
+    passphrase: "",
+    local: true,
+    user_id: userId,
+    // A shared deck should outlive the default 24h anonymous expiry so it
+    // doesn't vanish mid-session — same TTL a claim grants.
+    expires_at: ownedExpiry(),
+    ...source,
+  });
+  if (!id) return { ok: false, status: 500, error: "Failed to create session" };
+
+  const pdfPath = `${id}.pdf`;
+  const discard = async () => {
+    await supabase.storage.from("presentations").remove([pdfPath]);
+    await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
+  };
+  const { error: uploadError } = await supabase.storage
+    .from("presentations")
+    .upload(pdfPath, buffer, { contentType: "application/pdf", upsert: true });
+  if (uploadError) {
+    await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
+    return { ok: false, status: 500, error: "Failed to upload PDF" };
+  }
+
+  const { error: updateError } = await supabase
+    .from("sessions")
+    .update({ local: false, pdf_path: pdfPath, ...(currentSlide ? { current_slide: currentSlide } : {}) })
+    .eq("id", id);
+  if (updateError) {
+    await discard();
+    return { ok: false, status: 500, error: "Failed to update session" };
+  }
+
+  if (userId && (await overshot(supabase, userId))) {
+    await discard();
+    return { ok: false, status: 403, error: CAP_REACHED, code: "cap_reached" };
+  }
+  return { ok: true, id, controllerToken };
 }
 
 /** The presenter's slide from a share's form, when it sent a usable one. */
@@ -160,63 +228,20 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
     }
     const { totalSlides } = pages;
 
-    // The row is inserted before the upload because the code it reserves is
-    // also the object path. It starts as a local placeholder, so a failed
-    // upload can never leave a synced row pointing at a PDF that isn't there.
-    const controllerToken = nanoid(24);
-    const id = await insertSession(supabase, {
-      pdf_path: "",
-      filename,
-      total_slides: totalSlides,
-      controller_token: controllerToken,
-      // Minted on first need instead (POST /api/sessions/:id/passphrase):
-      // most decks are never co-presented.
-      passphrase: "",
-      local: true,
-      user_id: userId,
-      // A shared deck should outlive the default 24h anonymous expiry so it
-      // doesn't vanish mid-session — same TTL a claim grants.
-      expires_at: ownedExpiry(),
-    });
-    if (!id) {
-      res.status(500).json({ error: "Failed to create session" });
-      return;
-    }
-
-    const pdfPath = `${id}.pdf`;
-    const discard = async () => {
-      await supabase.storage.from("presentations").remove([pdfPath]);
-      await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
-    };
-    const { error: uploadError } = await supabase.storage
-      .from("presentations")
-      .upload(pdfPath, file.buffer, { contentType: "application/pdf", upsert: true });
-    if (uploadError) {
-      await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
-      res.status(500).json({ error: "Failed to upload PDF" });
-      return;
-    }
-
     // Preserve the presenter's position: a local deck's slide changes were
     // never persisted server-side, so this is the first the row hears of it.
-    const currentSlide = currentSlideField(req.body.current_slide, totalSlides);
-    const { error: updateError } = await supabase
-      .from("sessions")
-      .update({ local: false, pdf_path: pdfPath, ...(currentSlide ? { current_slide: currentSlide } : {}) })
-      .eq("id", id);
-    if (updateError) {
-      await discard();
-      res.status(500).json({ error: "Failed to update session" });
+    const hosted = await hostDeck(supabase, {
+      buffer: file.buffer,
+      filename,
+      totalSlides,
+      userId,
+      currentSlide: currentSlideField(req.body.current_slide, totalSlides),
+    });
+    if (!hosted.ok) {
+      res.status(hosted.status).json({ error: hosted.error, code: hosted.code });
       return;
     }
-
-    if (userId && (await overshot(supabase, userId))) {
-      await discard();
-      res.status(403).json({ error: CAP_REACHED, code: "cap_reached" });
-      return;
-    }
-
-    res.json({ id, totalSlides, controllerToken });
+    res.json({ id: hosted.id, totalSlides, controllerToken: hosted.controllerToken });
   });
 
   // Reserve a session whose PDF is hosted externally ("bring your own storage").

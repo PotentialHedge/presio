@@ -324,6 +324,70 @@ export function buildOpenApi(base: string) {
           },
         },
       },
+      "/api/sessions/github": {
+        post: {
+          summary: "Start a synced presentation from a PDF on GitHub",
+          description:
+            "Fetches a release asset, or a file in a private repository, and hosts it as a synced presentation. Private repositories require a login with GitHub whose account can read the repository, and Presio's GitHub App installed on it. Opening the same link again returns the same presentation with its deck brought up to date.",
+          operationId: "presentFromGitHub",
+          parameters: [
+            {
+              name: "Authorization",
+              in: "header",
+              required: true,
+              schema: { type: "string" },
+              description: "Bearer Presio login JWT",
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: {
+                      type: "string",
+                      description:
+                        "https://github.com/<owner>/<repo>/… followed by releases/latest/download/<file>.pdf, releases/download/<tag>/<file>.pdf or blob/<ref>/<path>.pdf",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "The presentation",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["id", "totalSlides", "controllerToken"],
+                    properties: {
+                      id: { type: "string" },
+                      totalSlides: { type: "integer" },
+                      controllerToken: { type: "string" },
+                      passphrase: { type: "string" },
+                      continued: { type: "boolean", description: "This link's presentation was already running" },
+                      reset: { type: "boolean", description: "It starts over: its deck changed, or nobody was in it" },
+                    },
+                  },
+                },
+              },
+            },
+            "400": { description: "Not a link to a PDF on github.com" },
+            "401": { description: "Missing or invalid bearer token" },
+            "403": { description: "A login with GitHub is needed (github_sign_in), or the presentation cap is reached (cap_reached)" },
+            "404": { description: "The PDF can't be opened; whether a private repository exists is not said" },
+            "413": { description: "PDF over 50MB" },
+            "422": { description: "The file could not be read as a PDF" },
+            "502": { description: "GitHub couldn't be reached" },
+            "503": { description: "Too many PDFs are being fetched right now" },
+          },
+        },
+      },
       "/api/sessions/{id}/remote-version": {
         get: {
           summary: "Change-detection metadata for a URL-backed deck's remote PDF",

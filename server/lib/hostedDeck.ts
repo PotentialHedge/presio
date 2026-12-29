@@ -26,7 +26,9 @@ export function announceDeck(
 
 /**
  * Overwrites the PDF at the row's object path and records the new page count
- * (and title, when given), with the current slide clamped into range.
+ * (and title, when given), with the current slide clamped into range. A title
+ * means a different document, which no longer stands for the GitHub link the
+ * session may have been opened from; the same one re-saved with notes does.
  */
 export async function replaceHostedPdf(
   supabase: SupabaseClient,
@@ -43,7 +45,7 @@ export async function replaceHostedPdf(
     .update({
       total_slides: upload.totalSlides,
       current_slide: clampSlide(row.current_slide, upload.totalSlides),
-      ...(upload.filename ? { filename: upload.filename } : {}),
+      ...(upload.filename ? { filename: upload.filename, source_url: "" } : {}),
     })
     .eq("id", row.id);
   if (updateError) return { ok: false, status: 500, error: "Failed to update session" };

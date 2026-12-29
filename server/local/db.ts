@@ -63,6 +63,11 @@ const MIGRATIONS: string[] = [
 
   create index if not exists idx_handouts_expires_at on handouts (expires_at);
   `,
+  // 3 — where a deck opened from a GitHub link came from (routes/sessions/github.ts).
+  `
+  alter table sessions add column source_url text not null default '';
+  alter table sessions add column source_sha256 text not null default '';
+  `,
 ];
 
 // Copy the database aside before the first schema change is applied to it, so a

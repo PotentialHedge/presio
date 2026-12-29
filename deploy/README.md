@@ -104,6 +104,47 @@ Email/password is enabled too (`ENABLE_EMAIL_SIGNUP=true`, auto-confirm on by
 default — set `ENABLE_EMAIL_AUTOCONFIRM=false` and fill `SMTP_*` for real
 verification emails).
 
+### Private GitHub repositories (optional)
+
+`/present?from=<link>` opens a PDF from a GitHub link. To let it open one from
+a **private** repository, register a GitHub App. This is a second registration
+next to the OAuth App above: that one signs people in, this one reads files,
+and only from the repositories it is installed on. Without it, everything else
+keeps working.
+
+1. In the account or organization that owns the repositories: Settings →
+   Developer settings → GitHub Apps → **New GitHub App**.
+   - **Homepage URL:** your Presio address.
+   - **Webhook:** untick *Active*. No callback URL, no user authorization.
+   - **Repository permissions:** *Contents: Read-only*. (*Metadata: Read-only*
+     comes with it.) Nothing else.
+   - **Where can this app be installed:** *Only on this account*. Choose *Any
+     account* only if repositories of other owners should work too.
+2. Note the **App ID**, then **Generate a private key**, which downloads a
+   `.pem` file.
+3. **Install App** → *Only select repositories* → pick them.
+4. Add both to `.env` and recreate the app container:
+
+   ```bash
+   GITHUB_APP_ID=123456
+   GITHUB_APP_PRIVATE_KEY=<output of: base64 < app.pem | tr -d '\n'>
+   ```
+
+Who can open what: the person signs in to Presio with GitHub, and each time
+they open a link the server asks GitHub for *their* access to that repository.
+Anyone it can't confirm gets the same answer as for a repository that doesn't
+exist. Accounts that were signed in with a password don't count, even when a
+GitHub account is linked to them.
+
+What happens to the PDF: it is copied into storage like any synced deck. The
+`presentations` bucket is public, so **anyone with the 6-character code can
+load the PDF** while the presentation is live (up to 7 days, or until it is
+ended). They don't need access to the repository. Losing access to the
+repository doesn't end a presentation that is already running.
+
+Not supported: files stored with Git LFS, links from before a repository was
+renamed, and GitHub Enterprise Server.
+
 ## 4. Start the shared proxy (once per host)
 
 ```bash

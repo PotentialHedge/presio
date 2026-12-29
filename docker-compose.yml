@@ -579,6 +579,10 @@ services:
       # hosts. Their origins must also be in ALLOWED_ORIGIN.
       VIEWER_BASE_URLS: ${VIEWER_HOST:+https://${VIEWER_HOST}}${VIEWER_HOST_ALT:+,https://${VIEWER_HOST_ALT}}
       ANALYTICS_URL: ${ANALYTICS_URL:-}
+      # Optional GitHub App for opening PDFs from private repositories
+      # (/present?from=…). See "Private GitHub repositories" in deploy/README.md.
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     # Ingress via the shared Traefik proxy (no host ports). Routes the app domain

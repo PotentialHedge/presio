@@ -2,7 +2,7 @@
 title: Presio API
 description: REST reference for starting local PDF presentations and validating sidecars, with curl examples.
 canonical: BASE/api.md
-last_updated: 2026-10-17
+last_updated: 2026-12-22
 ---
 
 # Presio API
@@ -96,6 +96,22 @@ curl -s -H "Authorization: Bearer $JWT" -F pdf=@deck.pdf BASE/api/handouts
 - `DELETE /api/sessions/:id` — header `x-controller-token` — end a presentation: viewers are disconnected, the PDF is removed, and the row is marked expired (not recoverable).
 - `GET /api/sessions/:id/next` — no auth — for an ended session: `{ "ended": true, "next": "<id>" | null }`. `next` is the same owner's newest live synced presentation started within 12 hours of the ended one (viewer pages poll this to follow a presenter who restarted). A live session answers `{ "ended": false, "next": null }`; an unknown code is a 404.
 - `GET /api/sessions/:id/similar` — no auth — `{ "suggestion": "<id>" | null }`: the one live synced session whose code is a single substitution or adjacent swap away from `:id` (null when none, or more than one, is).
+
+## Presentations from a link
+
+For a person, link to `BASE/present?from=<url-encoded PDF link>`: it starts a presentation and opens its controller. It takes any public https PDF whose host allows cross-origin requests, and these GitHub links:
+
+- `https://github.com/<owner>/<repo>/blob/<ref>/<path>.pdf`: no login for a public repository
+- `https://github.com/<owner>/<repo>/releases/latest/download/<file>.pdf`: the newest release; needs a login
+- `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.pdf`: a fixed release; needs a login
+
+Private repositories need a login **with GitHub**, read access to the repository, and Presio's GitHub App installed on it.
+
+- `POST /api/sessions/github`: header `Authorization: Bearer <login JWT>`, body `{ "url": "<github.com link>" }`. The server fetches the PDF and hosts it as a synced presentation (it counts towards the account's cap). Used by the page above for releases and private files; a file in a public repository goes through `POST /api/sessions/external` instead.
+  **200:** `{ id, totalSlides, controllerToken }`. The same account opening the same link again gets the same presentation back, with `continued: true` and its deck brought up to date (viewers reload it live).
+  - **401** `code: "sign_in"` without a valid login. **403** `code: "github_sign_in"` when the PDF isn't public and the login isn't a GitHub one; `code: "cap_reached"` at the presentation cap.
+  - **404** when the PDF can't be opened. For a repository the user can't read, the answer doesn't say whether it exists. `code: "not_configured"` when this server opens no private repositories.
+  - **400** not a github.com PDF link, **413** over 50MB, **422** not a readable PDF, **502** GitHub unreachable, **503** too many at once.
 
 ## URL-backed decks (republish detection)
 

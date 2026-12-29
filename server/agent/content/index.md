@@ -2,7 +2,7 @@
 title: Presio
 description: Present PDF slideshows locally or live across devices — local by default, your PDF stays in the browser.
 canonical: BASE/
-last_updated: 2026-12-03
+last_updated: 2026-12-22
 ---
 
 # Presio
@@ -12,6 +12,7 @@ Present PDF slideshows with a controller window and a mirrored viewer. Local by 
 - Speaker notes and embedded media: videos, GIFs, YouTube/Vimeo, and HTML pages embedded in the PDF that play as live animations, synced to viewers or explored by each viewer
 - VS Code extension to preview a deck next to its source: https://marketplace.visualstudio.com/items?itemName=presio.presio-preview
 - Upload on the home page, or use `POST /api/present` for agents
+- Open a PDF by link: `BASE/present?from=<url>`, including GitHub files and releases, private repositories too (see BASE/api.md)
 - Validate sidecars: BASE/check.md
 - Agent index: BASE/llms.txt
 

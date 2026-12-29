@@ -27,6 +27,29 @@ This repository is the source of the hosted service.
 - **VS Code preview**: [install the extension](https://marketplace.visualstudio.com/items?itemName=presio.presio-preview) to preview a deck next to its source; see [vscode/](vscode/README.md).
 - **Agent APIs**: an MCP server and a REST API; see [Use it from an AI agent](#use-it-from-an-ai-agent).
 
+## Opening a PDF by link
+
+`https://presio.ch/present?from=<link to a PDF>` starts a presentation from a
+PDF that is already online. Any public HTTPS link works without a login if its
+host allows cross-origin requests. Links to PDFs on GitHub work as you copy
+them from the address bar:
+
+| Link after `?from=` | Opens | Login |
+| --- | --- | --- |
+| `https://github.com/<owner>/<repo>/blob/<branch, tag or commit>/<path>.pdf` | a file in the repository | only if the repository is private |
+| `https://github.com/<owner>/<repo>/releases/latest/download/<file>.pdf` | the newest release: a permalink to your latest deck | yes |
+| `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.pdf` | that release | yes |
+
+For a **private** repository, sign in with GitHub. You need read access to the
+repository, and its owner has to have installed the server's GitHub App on it
+(self-hosting: see
+[Private GitHub repositories](deploy/README.md#private-github-repositories-optional)).
+Your audience needs neither: releases and private files are copied into the
+presentation, so anyone with its code can see the deck until you end it.
+
+Opening one of those links again continues the same presentation, with the
+same code. If the PDF has changed since, everyone watching gets the new slides.
+
 ## Adding videos and speaker notes
 
 Any PDF works. For notes and media, use the official packages, or embed them

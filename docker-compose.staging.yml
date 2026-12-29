@@ -30,6 +30,9 @@ services:
     environment:
       SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      # Optional; see "Private GitHub repositories" in deploy/README.md.
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
       PORT: 3001
       # Both hostnames when dual-homed, or the second one's own requests are
       # refused as cross-origin.

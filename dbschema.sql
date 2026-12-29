@@ -30,6 +30,12 @@ alter table sessions add column if not exists user_id uuid references auth.users
 alter table sessions add column if not exists pdf_url text not null default '';
 alter table sessions add column if not exists status text not null default 'active';
 
+-- A deck copied from a GitHub link (server/routes/sessions/github.ts): the
+-- link, so opening it again finds this session, and the hash of the PDF GitHub
+-- served, to tell whether it has changed since.
+alter table sessions add column if not exists source_url text not null default '';
+alter table sessions add column if not exists source_sha256 text not null default '';
+
 -- The timer became a device-local preference (never synced), so the settings
 -- columns are gone. Drop them from deployments that predate the change.
 alter table sessions drop column if exists timer_mode;
