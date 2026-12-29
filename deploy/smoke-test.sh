@@ -61,7 +61,7 @@ log "=== smoke test: $IMAGE ==="
 run_container smoke 3001 "$IMAGE"
 
 curl -fsS http://localhost:3001/healthz | jq -re .version
-curl -fsS http://localhost:3001/ | grep -q "<title>" || fail "SPA not served"
+curl -fsS http://localhost:3001/ | grep "<title" >/dev/null || fail "SPA not served"
 
 # Exercise the SQLite + filesystem backend end to end: a session row is
 # inserted, the PDF is written to /data, read back, then removed.
