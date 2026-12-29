@@ -19,6 +19,7 @@ import { nextSectionStart, prevSectionStart } from "@/lib/sections";
 import { useAppCommands, slideArg, type AppCommand } from "@/lib/commands";
 import { useHandoutHost } from "@/lib/plugins/useHandoutHost";
 import { useDeckDownload } from "@/hooks/useDeckDownload";
+import { useDeckRecovery } from "@/hooks/useDeckRecovery";
 import { useElementRef } from "@/hooks/useElementRef";
 import { useRenderTargetSize } from "@/hooks/useRenderTargetSize";
 import { LinkOverlay } from "@/components/LinkOverlay";
@@ -92,6 +93,23 @@ export default function Handout() {
 
   const plugins = useHandoutHost({ id, pdf: deck?.pdf ?? null, snapshot: info?.plugins ?? null, currentSlide: current, totalSlides: total });
   const host = plugins.host;
+
+  // Part of the deck couldn't be loaded: it was replaced since (its old file is
+  // gone), or the network was. Open what the link points at now.
+  useDeckRecovery(deck?.pdf ?? null, async (isCurrent) => {
+    const handout = await fetchHandout(id);
+    const pdf = await loadPdf(handout.pdfUrl);
+    if (!isCurrent()) {
+      destroyPdf(pdf);
+      return;
+    }
+    if (handout.pdfUrl === deck?.url) host.expectDeckEdit();
+    clearCache();
+    setInfo(handout);
+    setDeck(makeDeck(pdf, handout.pdfUrl, handout.filename));
+    const extras = await loadDeckExtras(pdf).catch(() => null);
+    if (extras) setDeck((d) => (d?.pdf === pdf ? makeDeck(pdf, handout.pdfUrl, handout.filename, extras) : d));
+  });
 
   const goTo = useCallback((n: number) => setSlide(Math.min(Math.max(1, n), total || 1)), [total]);
   // Next / previous: a plugin's own step on the slide first (an animation's

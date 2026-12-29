@@ -48,6 +48,19 @@ async function present(server: string, bytes: Uint8Array, filename: string, upda
   return { ok: true, reply };
 }
 
+/** How long to wait before each new try while the server is busy (503). */
+const BUSY_RETRY_MS = [2_000, 5_000, 10_000];
+
+/** present(), tried again while the server is busy with another upload. */
+async function presentWhenFree(...args: Parameters<typeof present>): ReturnType<typeof present> {
+  for (const wait of BUSY_RETRY_MS) {
+    const result = await present(...args);
+    if (result.ok || result.status !== 503) return result;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  return present(...args);
+}
+
 /** The controller token a handoff link carries (`/start/<id>?t=<token>`). */
 function tokenOf(url: string): string | null {
   try {
@@ -70,12 +83,14 @@ export async function openInPresio(context: vscode.ExtensionContext, uri: vscode
       try {
         const bytes = await vscode.workspace.fs.readFile(uri);
         const previous = context.globalState.get<Handoff>(key);
-        let result = await present(server, bytes, filename, previous);
+        let result = await presentWhenFree(server, bytes, filename, previous);
         // The presentation it went to is gone (ended, expired, another
-        // server's): start a new one.
-        if (!result.ok && previous) {
+        // server's): start a new one. Not for any other failure (a deck that's
+        // too big, a server having a moment): that would leave its audience on
+        // the old deck and forget the presentation it belongs to.
+        if (!result.ok && previous && (result.status === 403 || result.status === 404)) {
           log.info(`${filename}: couldn't update presentation ${previous.id} (${result.error}); starting a new one`);
-          result = await present(server, bytes, filename);
+          result = await presentWhenFree(server, bytes, filename);
         }
         if (!result.ok) throw new Error(result.error);
 

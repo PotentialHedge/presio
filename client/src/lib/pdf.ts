@@ -60,13 +60,45 @@ type DocumentSource = Exclude<Parameters<typeof getDocument>[0], string | URL | 
  */
 const loadingTasks = new WeakMap<PDFDocumentProxy, ReturnType<typeof getDocument>>();
 
+/**
+ * Whether a part of a range-loaded deck couldn't be fetched. pdf.js can't be
+ * told: it waits for the missing bytes forever, while opening the document or
+ * on every slide that needs them.
+ */
+class LoadFailure {
+  error: unknown = null;
+  private listeners = new Set<(error: unknown) => void>();
+
+  fail(error: unknown) {
+    if (this.error) return;
+    this.error = error;
+    for (const l of [...this.listeners]) l(error);
+  }
+
+  /** Calls `listener` once, right away if it has already failed. */
+  on(listener: (error: unknown) => void): () => void {
+    if (this.error) listener(this.error);
+    else this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+}
+const loadFailures = new WeakMap<PDFDocumentProxy, LoadFailure>();
+
+/** Hear when a part of this deck couldn't be loaded, so slides not shown yet never will be. */
+export function onDeckLoadFailure(pdf: PDFDocumentProxy, listener: () => void): () => void {
+  return loadFailures.get(pdf)?.on(listener) ?? (() => {});
+}
+
 /** Open a PDF and remember the task that owns it. */
-export async function openPdf(source: DocumentSource): Promise<PDFDocumentProxy> {
+export async function openPdf(source: DocumentSource, failure?: LoadFailure): Promise<PDFDocumentProxy> {
   const [{ getDocument }, worker] = await Promise.all([loadPdfjs(), loadWorker()]);
   const task = getDocument({ ...source, worker });
   try {
-    const doc = await task.promise;
+    const doc = await (failure
+      ? Promise.race([task.promise, new Promise<never>((_, reject) => failure.on(reject))])
+      : task.promise);
     loadingTasks.set(doc, task);
+    if (failure) loadFailures.set(doc, failure);
     return doc;
   } catch (e) {
     // A failed load still holds its share of the worker; nobody else can free it.
@@ -316,7 +348,7 @@ const RANGE_TRANSPORT_MIN_BYTES = 262_144;
  * Only used after a HEAD request confirms Accept-Ranges: bytes and a large
  * Content-Length.
  */
-async function tryRangeTransport(url: string): Promise<DocumentSource | null> {
+async function tryRangeTransport(url: string): Promise<{ source: DocumentSource; failure: LoadFailure } | null> {
   try {
     const [lib, head] = await Promise.all([loadPdfjs(), fetch(url, { method: "HEAD" })]);
     if (!head.ok) return null;
@@ -326,28 +358,33 @@ async function tryRangeTransport(url: string): Promise<DocumentSource | null> {
       return null;
     }
     const transport = new lib.PDFDataRangeTransport(len, null, true);
+    const failure = new LoadFailure();
     const controllers = new Set<AbortController>();
     transport.requestDataRange = (begin: number, end: number) => {
       const ac = new AbortController();
       controllers.add(ac);
-      fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` }, signal: ac.signal })
-        .then((res) => {
-          if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
-          return res.arrayBuffer();
-        })
+      withRetry(async () => {
+        ac.signal.throwIfAborted();
+        const res = await fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` }, signal: ac.signal });
+        if (res.status !== 206 && res.status !== 200) {
+          throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+        }
+        return res.arrayBuffer();
+      })
         .then((buf) => {
-          controllers.delete(ac);
-          transport.onDataRange(begin, new Uint8Array(buf));
+          if (!ac.signal.aborted) transport.onDataRange(begin, new Uint8Array(buf));
         })
-        .catch(() => {
-          controllers.delete(ac);
-        });
+        .catch((e) => {
+          // Aborted: the document was closed, nobody is waiting for this.
+          if (!ac.signal.aborted) failure.fail(e);
+        })
+        .finally(() => controllers.delete(ac));
     };
     transport.abort = () => {
       for (const ac of controllers) ac.abort();
       controllers.clear();
     };
-    return { range: transport, rangeChunkSize: 524288, disableAutoFetch: true, disableStream: true };
+    return { source: { range: transport, rangeChunkSize: 524288, disableAutoFetch: true, disableStream: true }, failure };
   } catch {
     return null;
   }
@@ -372,8 +409,8 @@ async function openUrl(url: string): Promise<PDFDocumentProxy> {
   if (isDesktopSafari) return openPdf({ url, disableRange: true });
   // Local blob: URLs are already in memory (no HTTP Range support).
   if (url.startsWith("blob:")) return openPdf({ url });
-  const rangeSource = await tryRangeTransport(url);
-  if (rangeSource) return openPdf(rangeSource);
+  const ranged = await tryRangeTransport(url);
+  if (ranged) return openPdf(ranged.source, ranged.failure);
   // Fallback when HEAD isn't allowed or Accept-Ranges isn't exposed.
   return openPdf({ url, disableAutoFetch: true, disableStream: true });
 }
