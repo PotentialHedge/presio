@@ -7,6 +7,7 @@
     "dev": "NODE_ENV=development tsx watch index.ts",
     "start": "tsx index.ts",
     "account": "tsx accounts/cli.ts",
+    "import-accounts": "tsx accounts/import.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "nanoid": "^6.0.2",
     "nodemailer": "^11.4.1",
     "pdfjs-dist": "^6.4.299",
+    "pg": "^8.23.1",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
@@ -32,6 +34,7 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.3.1",
