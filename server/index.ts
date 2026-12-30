@@ -26,7 +26,7 @@ const allowedOrigins = getAllowedOrigins();
 // to allow ahead of time, so accept any unless ALLOWED_ORIGIN was set explicitly.
 const localDb = openLocalDb();
 const db = createLocalClient(localDb.driver);
-const accounts = process.env.PRESIO_AUTH === "on" ? await createAccounts(nodeAccountsConfig(localDb)) : null;
+const accounts = process.env.PRESIO_AUTH === "on" ? createAccounts(nodeAccountsConfig(localDb)) : null;
 const devOrLocal = process.env.NODE_ENV === "development" || (isLocalMode && !accounts);
 const io = new Server({
   cors: { origin: allowedOrigins.length ? allowedOrigins : devOrLocal ? true : false },
