@@ -74,7 +74,7 @@ curl -s BASE/api/plugins | jq '.plugins[] | {source, description}'
 
 A handout is a deck shared by a short link, `BASE/h/<id>`, that anyone opens to page through on their own: no presenter, no live session. The page runs the deck's media and the plugins the handout was made with, and offers **Download PDF** and **Open in Presio** (copies the deck into the visitor's own Presio). The presenter makes one from the controller's Share dialog. A handout lives 30 days from when it was created or last updated.
 
-- `POST /api/handouts` — multipart `pdf` (required), `filename`, `plugins` (JSON `{ plugins: [{ id, url, hash, manifest }], settings: { [pluginId]: {...} } }`, the viewer-side plugins to run; omit for none). Header `Authorization: Bearer <API token>`: handouts need a signed-in account (at most 10 live per account), so local mode, which has no accounts, has none.
+- `POST /api/handouts` — multipart `pdf` (required, up to 25MB), `filename`, `plugins` (JSON `{ plugins: [{ id, url, hash, manifest }], settings: { [pluginId]: {...} } }`, the viewer-side plugins to run; omit for none). Header `Authorization: Bearer <API token>`: handouts need a signed-in account (at most 10 live per account), so local mode, which has no accounts, has none.
   **200:** `{ id, ownerToken, totalSlides, expiresAt }`. Open `BASE/h/<id>`; keep `ownerToken` to change or delete it.
 - `GET /api/handouts/:id` — no auth — `{ id, filename, totalSlides, pdfUrl, plugins, expiresAt }`; **404** when unknown or expired.
 - `POST /api/handouts/:id/pdf` — header `x-handout-token: <ownerToken>` (or the owner's API token) — same fields as create: a new deck behind the same link; the 30 days start over. **200:** `{ id, totalSlides, expiresAt }`.

@@ -14,11 +14,13 @@
 // (x-handout-token), or the signed-in account that created it.
 
 import type express from "express";
+import { jsonBytes } from "../../shared/limits.js";
 import type { Db } from "../local/sqlClient.js";
 import { customAlphabet, nanoid } from "nanoid";
 import { currentUser, hasAccounts, safeEqual } from "../auth.js";
-import { countDeckPages } from "../lib/pdfDoc.js";
-import { deckTitle, isPdfUpload, singleField, uploadField } from "../lib/upload.js";
+import { discardDeckFile, keepDeckFile, removeOldVersions, retireDeckFile } from "../lib/deckFiles.js";
+import { offerUpload, receivedDeck } from "../lib/receiveDeck.js";
+import { deckForm, deckTitle, singleField } from "../lib/upload.js";
 
 /** How long a handout lives after it's created or its deck replaced. */
 export const HANDOUT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,9 +40,8 @@ const UNIQUE_VIOLATION = "23505";
 const expiry = () => new Date(Date.now() + HANDOUT_TTL_MS).toISOString();
 const nowIso = () => new Date().toISOString();
 
-/** A fresh object path: not derivable from the id, and new per version so a
- *  cached copy of the old deck is never served for the new one. */
-const newPdfPath = () => `handouts/${nanoid(32)}.pdf`;
+/** Whose replaced files they are, on the list of files to delete. */
+const versionsOf = (id: string) => `handout:${id}`;
 
 interface PluginSnapshot {
   plugins: { id: string; url: string; hash: string; manifest: Record<string, unknown> }[];
@@ -56,14 +57,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  */
 function parsePlugins(raw: unknown): PluginSnapshot | string {
   if (raw === undefined || raw === "") return { plugins: [], settings: {} };
-  if (typeof raw !== "string") return "plugins was sent more than once";
-  if (raw.length > MAX_PLUGINS_BYTES) return "plugins is too large";
-  let v: unknown;
-  try {
-    v = JSON.parse(raw);
-  } catch {
-    return "plugins isn't valid JSON";
+  let v: unknown = raw;
+  // In a form it's a field of text.
+  if (typeof raw === "string") {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return "plugins isn't valid JSON";
+    }
   }
+  if (jsonBytes(v) > MAX_PLUGINS_BYTES) return "plugins is too large";
   if (!isRecord(v) || !Array.isArray(v.plugins)) return "plugins must be an object with a plugins array";
   const plugins: PluginSnapshot["plugins"] = [];
   for (const p of v.plugins) {
@@ -143,38 +146,44 @@ async function loadOwned(db: Db, req: express.Request, res: express.Response): P
 export function registerHandoutRoutes(app: express.Express, db: Db) {
   const bucket = () => db.storage.from("presentations");
 
-  app.post("/api/handouts", uploadField("pdf"), async (req, res) => {
-    // A handout is an account's: it stores the deck on the server for
-    // anyone with the link, so it needs a signed-in owner, and each account
-    // has a cap. Local mode has no accounts, so no handouts either.
+  // Who may make one: a handout stores the deck here for anyone with the link, so
+  // it needs a signed-in owner, and each account has a cap. Answers why not.
+  const mayCreate = async (req: express.Request, res: express.Response): Promise<string | null> => {
     if (!hasAccounts(req)) {
       res.status(403).json({ error: "Handout links need accounts, which this Presio doesn't have", code: "accounts_required" });
-      return;
+      return null;
     }
     const user = await currentUser(req);
     if (!user) {
       res.status(401).json({ error: "Sign in to create a handout link" });
-      return;
+      return null;
     }
-    const userId = user.id;
-    const live = await liveCount(db, userId);
+    const live = await liveCount(db, user.id);
     if (live === null) {
       res.status(500).json({ error: "Failed to check handout limit" });
-      return;
+      return null;
     }
     if (live >= MAX_HANDOUTS) {
       res.status(403).json({
         error: `You can have at most ${MAX_HANDOUTS} handout links at once. Delete one before creating another.`,
         code: "cap_reached",
       });
-      return;
+      return null;
     }
+    return user.id;
+  };
 
-    const file = req.file;
-    if (!isPdfUpload(file)) {
-      res.status(400).json({ error: "A PDF file is required" });
-      return;
-    }
+  // The uploads for the routes below (lib/receiveDeck.ts).
+  app.post("/api/handouts/uploads", async (req, res) => {
+    if (await mayCreate(req, res)) await offerUpload(db, res);
+  });
+  app.post("/api/handouts/:id/uploads", async (req, res) => {
+    if (await loadOwned(db, req, res)) await offerUpload(db, res);
+  });
+
+  app.post("/api/handouts", deckForm, async (req, res) => {
+    const userId = await mayCreate(req, res);
+    if (!userId) return;
     const rawName = singleField(req.body.filename);
     if (rawName === null) {
       res.status(400).json({ error: "filename was sent more than once" });
@@ -185,37 +194,31 @@ export function registerHandoutRoutes(app: express.Express, db: Db) {
       res.status(400).json({ error: plugins });
       return;
     }
-    const pages = await countDeckPages(file.buffer);
-    if (!pages.ok) {
-      res.status(pages.status).json({ error: pages.error });
+    const deck = await receivedDeck(db, req);
+    if (!deck.ok) {
+      res.status(deck.status).json({ error: deck.error });
       return;
     }
 
-    const pdfPath = newPdfPath();
-    const { error: uploadError } = await bucket().upload(pdfPath, file.buffer, { contentType: "application/pdf", upsert: false });
-    if (uploadError) {
-      console.error("Failed to store handout PDF:", uploadError);
-      res.status(500).json({ error: "Failed to upload PDF" });
-      return;
-    }
 
     const ownerToken = nanoid(24);
     const expiresAt = expiry();
     const id = await insertHandout(db, {
-      pdf_path: pdfPath,
+      pdf_path: deck.path,
       filename: deckTitle(rawName) || "Presentation",
-      total_slides: pages.totalSlides,
+      total_slides: deck.totalSlides,
       plugins: JSON.stringify(plugins),
       owner_token: ownerToken,
       user_id: userId,
       expires_at: expiresAt,
     });
     if (!id) {
-      await bucket().remove([pdfPath]);
+      await discardDeckFile(db, deck.path);
       res.status(500).json({ error: "Failed to create handout" });
       return;
     }
-    res.json({ id, ownerToken, totalSlides: pages.totalSlides, expiresAt });
+    await keepDeckFile(db, deck.path);
+    res.json({ id, ownerToken, totalSlides: deck.totalSlides, expiresAt });
   });
 
   app.get("/api/handouts/:id", async (req, res) => {
@@ -240,49 +243,40 @@ export function registerHandoutRoutes(app: express.Express, db: Db) {
   });
 
   // Same link, new deck (and plugin snapshot); the 30 days start over.
-  app.post("/api/handouts/:id/pdf", uploadField("pdf"), async (req, res) => {
+  app.post("/api/handouts/:id/pdf", deckForm, async (req, res) => {
     const row = await loadOwned(db, req, res);
     if (!row) return;
-    const file = req.file;
-    if (!isPdfUpload(file)) {
-      res.status(400).json({ error: "A PDF file is required" });
-      return;
-    }
     const plugins = parsePlugins(req.body.plugins);
     if (typeof plugins === "string") {
       res.status(400).json({ error: plugins });
       return;
     }
-    const pages = await countDeckPages(file.buffer);
-    if (!pages.ok) {
-      res.status(pages.status).json({ error: pages.error });
-      return;
-    }
-    const pdfPath = newPdfPath();
-    const { error: uploadError } = await bucket().upload(pdfPath, file.buffer, { contentType: "application/pdf", upsert: false });
-    if (uploadError) {
-      res.status(500).json({ error: "Failed to upload PDF" });
+    const deck = await receivedDeck(db, req);
+    if (!deck.ok) {
+      res.status(deck.status).json({ error: deck.error });
       return;
     }
     const rawName = typeof req.body.filename === "string" ? deckTitle(req.body.filename) : "";
     const expiresAt = expiry();
+    // Whoever is reading it now keeps the old one for a day.
+    if (row.pdf_path) await retireDeckFile(db, versionsOf(row.id), row.pdf_path);
     const { error: updateError } = await db
       .from("handouts")
       .update({
-        pdf_path: pdfPath,
-        total_slides: pages.totalSlides,
+        pdf_path: deck.path,
+        total_slides: deck.totalSlides,
         plugins: JSON.stringify(plugins),
         expires_at: expiresAt,
         ...(rawName ? { filename: rawName } : {}),
       })
       .eq("id", row.id);
     if (updateError) {
-      await bucket().remove([pdfPath]);
+      await discardDeckFile(db, deck.path);
       res.status(500).json({ error: "Failed to update handout" });
       return;
     }
-    if (row.pdf_path) await bucket().remove([row.pdf_path]);
-    res.json({ id: row.id, totalSlides: pages.totalSlides, expiresAt });
+    await keepDeckFile(db, deck.path);
+    res.json({ id: row.id, totalSlides: deck.totalSlides, expiresAt });
   });
 
   app.delete("/api/handouts/:id", async (req, res) => {
@@ -305,6 +299,7 @@ export async function expireHandouts(
   if (!rows.length) return;
   const paths = rows.map((r) => r.pdf_path).filter(Boolean);
   if (paths.length) await db.storage.from("presentations").remove(paths);
+  await removeOldVersions(db, rows.map((r) => versionsOf(r.id)));
   await db
     .from("handouts")
     .update({ pdf_path: "", ...(now ? { expires_at: nowIso() } : {}) })

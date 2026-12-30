@@ -15,6 +15,9 @@ declare class WebSocketPair {
   0: WebSocket;
   1: WebSocket;
 }
+declare class FixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+  constructor(length: number);
+}
 declare class WebSocketRequestResponsePair {
   constructor(request: string, response: string);
 }
@@ -64,7 +67,7 @@ declare module "cloudflare:workers" {
     blob(): Promise<Blob>;
   }
   interface R2Bucket {
-    put(key: string, data: Uint8Array, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+    put(key: string, data: Uint8Array | ReadableStream, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
     get(key: string, opts?: { range?: Headers }): Promise<R2ObjectBody | null>;
     head(key: string): Promise<R2Object | null>;
     delete(keys: string[]): Promise<void>;

@@ -65,7 +65,7 @@ export function HandoutLinkField({
 
   const publish = async () => {
     const bytes = await deck.pdf.getData();
-    await publishHandout(deckId, { bytes, filename: deck.filename }, handoutPlugins(plugins));
+    await publishHandout(deckId, { bytes, filename: deck.filename, totalSlides: deck.totalSlides }, handoutPlugins(plugins));
   };
 
   const expires = record?.expiresAt ? new Date(record.expiresAt).toLocaleDateString() : "";

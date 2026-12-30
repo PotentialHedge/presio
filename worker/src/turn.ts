@@ -18,7 +18,8 @@ let takenAt = 0;
 function parsesPdf(request: Request, pathname: string): boolean {
   if (request.method !== "POST") return false;
   if (pathname === "/mcp") return !(Number(request.headers.get("Content-Length") ?? Infinity) < SMALL_MCP_BYTES);
-  // The page's uploads too, until they are streamed instead of read in memory.
+  // The rest take a deck this way from scripts; the page's are streamed (files.ts).
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/")) return false;
   return /^\/api\/(present|check|sessions|sessions\/\w+\/(claim|pdf)|handouts|handouts\/\w+\/pdf)$/.test(pathname);
 }
 

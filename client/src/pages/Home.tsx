@@ -30,6 +30,7 @@ import { loadExternalPdfMeta, createExternalSession } from "@/lib/externalSessio
 import type { RecentDeck } from "@/lib/recentDecks";
 import { testSite } from "@/lib/siteMode";
 import { controllerHeaders } from "@/lib/sessionAuth";
+import { sendDeck } from "@/lib/uploadDeck";
 import { useAuth } from "@/hooks/useAuth";
 import { useRecentDecks } from "@/hooks/useRecentDecks";
 
@@ -200,18 +201,12 @@ export default function Home() {
           setSessionAuth(target.id, { ...stored, controllerToken: target.controllerToken });
         }
         const headers = await controllerHeaders(target.id);
-        const form = new FormData();
-        form.append("pdf", blob, `${filename}.pdf`);
-        form.append("filename", filename);
-        const res = await fetch(`/api/sessions/${target.id}/pdf`, {
-          method: "POST",
-          headers,
-          body: form,
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || "Failed to replace the PDF");
-        }
+        await sendDeck(
+          { offer: `/api/sessions/${target.id}/uploads`, use: `/api/sessions/${target.id}/pdf` },
+          blob,
+          { total_slides: totalSlides, filename },
+          { headers, failed: "Failed to replace the PDF" }
+        );
       }
       // What plugins kept for the old deck (drawings, keyed by slide number)
       // doesn't belong on the new one.

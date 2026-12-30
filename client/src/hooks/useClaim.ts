@@ -8,6 +8,8 @@ import { lsRemove, sessionKey, rekeySessionStorage } from "@/lib/storage";
 import { rekeyHistories } from "@/lib/plugins/historyDb";
 import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
 import { track } from "@/lib/analytics";
+import { RequestError } from "@/lib/request";
+import { sendDeck } from "@/lib/uploadDeck";
 
 // Shares a deck that until now lived only in this browser: the PDF is uploaded
 // and the session becomes a normal synced one. Two shapes of local deck exist,
@@ -62,24 +64,15 @@ export function useClaim(id: string) {
       const rec = await idbGet(id);
       if (!rec) throw new Error("Local copy not found on this device");
       if (rec.blob.size > MAX_PDF_BYTES) throw new Error(`This PDF is over the ${MAX_PDF_MB} MB upload limit`);
-      const form = new FormData();
-      form.append("pdf", rec.blob, `${rec.filename}.pdf`);
-      if (registering) form.append("filename", rec.filename);
-      if (currentSlide) form.append("current_slide", String(currentSlide));
-      const res = await fetch(registering ? "/api/sessions" : `/api/sessions/${id}/claim`, {
-        method: "POST",
-        headers: authHeaders,
-        body: form,
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        if (body.code === "cap_reached") setCapReached(true);
-        throw new Error(body.error || "Failed to sync presentation");
-      }
-      const data = await res.json();
-      const newId: string = data.id ?? id;
-      if (data.controllerToken) {
-        setSessionAuth(newId, { controllerToken: data.controllerToken, passphrase: data.passphrase });
+      const data = await sendDeck(
+        { offer: "/api/uploads", use: registering ? "/api/sessions" : `/api/sessions/${id}/claim` },
+        rec.blob,
+        { total_slides: rec.totalSlides, filename: rec.filename, current_slide: currentSlide },
+        { headers: authHeaders, offerBody: registering ? {} : { session: id }, failed: "Failed to sync presentation" }
+      );
+      const newId = typeof data.id === "string" ? data.id : id;
+      if (typeof data.controllerToken === "string") {
+        setSessionAuth(newId, { controllerToken: data.controllerToken, passphrase: data.passphrase as string | undefined });
       }
       if (newId !== id) {
         // Re-key: everything keyed by the old id has to follow it, or the
@@ -103,6 +96,7 @@ export function useClaim(id: string) {
       track("go-online", { ok: true, registering });
       return newId;
     } catch (e: unknown) {
+      if (e instanceof RequestError && e.code === "cap_reached") setCapReached(true);
       const message = e instanceof Error ? e.message : "Failed to sync presentation";
       track("go-online", { ok: false, error: message });
       setSyncError(message);

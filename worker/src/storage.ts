@@ -24,6 +24,20 @@ const createBucket = (): Bucket => ({
       return failed(err);
     }
   },
+  async uploadStream(path, data, size) {
+    try {
+      // R2 wants to know the length beforehand. A different one is an error.
+      const sized = new FixedLengthStream(size);
+      const [, sent] = await Promise.allSettled([
+        env.FILES.put(path, sized.readable, { httpMetadata: { contentType: "application/pdf" } }),
+        data.pipeTo(sized.writable),
+      ]);
+      if (sent.status === "rejected") throw sent.reason;
+      return { error: null };
+    } catch (err) {
+      return { error: { message: (err as Error).message, cause: err } };
+    }
+  },
   async download(path) {
     try {
       const object = await env.FILES.get(path);

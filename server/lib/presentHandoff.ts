@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { countDeckPages } from "./pdfDoc.js";
 import { safeEqual } from "../auth.js";
 import type { Live } from "../live/types.js";
+import { storeDeckFile } from "./deckFiles.js";
 import { clampSlide, replaceHostedPdf } from "./hostedDeck.js";
 import { deckTitle } from "./upload.js";
 import type { PdfGenerator } from "../../shared/pdfGenerator.js";
@@ -160,7 +161,9 @@ export async function updatePresentDeck(
   if (!row.pdf_path) {
     return { ok: false, status: 400, error: "This presentation's PDF is not hosted on the server" };
   }
-  const replaced = await replaceHostedPdf(db, row, { buffer: opts.buffer, totalSlides, filename: rawName ? filename : undefined });
+  const path = await storeDeckFile(db, row.id, opts.buffer);
+  if (!path) return { ok: false, status: 500, error: "Failed to save PDF" };
+  const replaced = await replaceHostedPdf(db, row, { path, totalSlides, filename: rawName ? filename : undefined });
   if (!replaced.ok) return replaced;
 
   // Everyone in the room reloads the new bytes live, as with any other replacement.

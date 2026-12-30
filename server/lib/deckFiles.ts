@@ -22,7 +22,8 @@ const files = (db: Db) => db.storage.from("presentations");
 /** Where viewers load a deck's file from. */
 export const deckUrl = (db: Db, path: string): string => files(db).getPublicUrl(path).data.publicUrl;
 
-async function markStale(db: Db, sessionId: string, path: string): Promise<boolean> {
+/** Lists a file to be deleted a day from now. `sessionId` is whose it was. */
+export async function listForDeletion(db: Db, sessionId: string, path: string): Promise<boolean> {
   const { error } = await db
     .from("stale_files")
     .upsert({ path, session_id: sessionId, delete_after: new Date(Date.now() + KEEP_MS).toISOString() }, { onConflict: "path" });
@@ -43,9 +44,11 @@ async function removeStale(db: Db, paths: string[]): Promise<void> {
 
 /** Stores a new version of a deck. It is kept only once `keepDeckFile` is
  *  called, when the deck points to it. Null when it couldn't be stored. */
-export async function storeDeckFile(db: Db, sessionId: string, data: Buffer): Promise<string | null> {
-  const path = `decks/${sessionId}/${nanoid(32)}.pdf`;
-  if (!(await markStale(db, sessionId, path))) return null;
+export const storeDeckFile = (db: Db, sessionId: string, data: Buffer): Promise<string | null> =>
+  storeFile(db, sessionId, `decks/${sessionId}/${nanoid(32)}.pdf`, data);
+
+export async function storeFile(db: Db, sessionId: string, path: string, data: Buffer): Promise<string | null> {
+  if (!(await listForDeletion(db, sessionId, path))) return null;
   const { error } = await files(db).upload(path, data, { contentType: "application/pdf", upsert: false });
   if (!error) return path;
   console.error("Failed to store a deck:", error.message);
@@ -63,7 +66,7 @@ export const discardDeckFile = (db: Db, path: string): Promise<void> => removeSt
 
 /** The deck is about to stop using `path`: call it before it does. */
 export async function retireDeckFile(db: Db, sessionId: string, path: string): Promise<boolean> {
-  return markStale(db, sessionId, path);
+  return listForDeletion(db, sessionId, path);
 }
 
 /** Deletes a deck's oldest versions beyond MAX_OLD_VERSIONS. */
@@ -89,9 +92,10 @@ export async function sweepStaleFiles(db: Db): Promise<number> {
   for (let i = 0; i < due.length; i += BATCH) {
     const batch = due.slice(i, i + BATCH);
     // A deck can still point to a listed file if replacing it stopped halfway.
-    const { data: rows, error } = await db.from("sessions").select("pdf_path").in("pdf_path", batch).neq("status", "expired");
-    if (error) return removed;
-    const live = new Set(((rows ?? []) as { pdf_path: string }[]).map((r) => r.pdf_path));
+    const decks = await db.from("sessions").select("pdf_path").in("pdf_path", batch).neq("status", "expired");
+    const handouts = await db.from("handouts").select("pdf_path").in("pdf_path", batch);
+    if (decks.error || handouts.error) return removed;
+    const live = new Set([...decks.data, ...handouts.data].map((r: { pdf_path: string }) => r.pdf_path));
     const unused = batch.filter((path) => !live.has(path));
     await removeStale(db, unused);
     for (const path of live) await keepDeckFile(db, path);

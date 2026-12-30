@@ -4,6 +4,9 @@
 // without needing to know the server's own host/port.
 import fs from "fs";
 import path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
+import type { ReadableStream as WebStream } from "stream/web";
 import { localBlobsDir } from "./paths.js";
 import type { Bucket } from "./sqlClient.js";
 
@@ -28,6 +31,21 @@ export function createBucket(bucket: string): Bucket {
         return { data: { path: objectPath }, error: null };
       } catch (err) {
         return { data: null, error: { message: (err as Error).message } };
+      }
+    },
+
+    async uploadStream(objectPath, data, size) {
+      const full = resolvePath(bucket, objectPath);
+      const part = `${full}.part`;
+      try {
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        await pipeline(Readable.fromWeb(data as WebStream), fs.createWriteStream(part));
+        if (fs.statSync(part).size !== size) throw new Error("Not the announced size");
+        fs.renameSync(part, full);
+        return { error: null };
+      } catch (err) {
+        fs.rmSync(part, { force: true });
+        return { error: { message: (err as Error).message, cause: err } };
       }
     },
 

@@ -9,7 +9,7 @@ import { createApp } from "../../server/app.js";
 import { cleanupExpired } from "../../server/lib/cleanup.js";
 import { workerSite } from "./site.js";
 import { accounts } from "./accounts.js";
-import { serveFile } from "./files.js";
+import { serveFile, takeUpload } from "./files.js";
 import { connectLive, live } from "./live.js";
 import { serveStatic } from "./static.js";
 import { storage } from "./storage.js";
@@ -29,7 +29,7 @@ export default {
     if (request.url.startsWith("http:") && process.env.PUBLIC_BASE_URLS?.startsWith("https:")) {
       return Response.redirect(request.url.replace("http:", "https:"), 308);
     }
-    return (await connectLive(request)) ?? (await serveFile(request)) ?? (await serveStatic(request)) ?? inTurn(request, () => handleAsNodeRequest(PORT, request));
+    return (await connectLive(request)) ?? (await takeUpload(request)) ?? (await serveFile(request)) ?? (await serveStatic(request)) ?? inTurn(request, () => handleAsNodeRequest(PORT, request));
   },
 
   async scheduled(): Promise<void> {

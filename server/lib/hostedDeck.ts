@@ -3,7 +3,7 @@
 // POST /api/present's update mode both land here.
 
 import type { Db } from "../local/sqlClient.js";
-import { deckUrl, discardDeckFile, keepDeckFile, pruneOldVersions, retireDeckFile, storeDeckFile } from "./deckFiles.js";
+import { deckUrl, discardDeckFile, keepDeckFile, pruneOldVersions, retireDeckFile } from "./deckFiles.js";
 
 /** The current slide, kept within a deck of `totalSlides`. */
 export function clampSlide(current: number | null | undefined, totalSlides: number): number {
@@ -13,17 +13,17 @@ export function clampSlide(current: number | null | undefined, totalSlides: numb
 type Replaced = { ok: true; pdfUrl: string } | { ok: false; status: number; error: string };
 
 /**
- * Stores a new version of the deck and points its row to it, with the new page
- * count (and title, when given) and the current slide clamped into range.
+ * Points the deck's row to a new version, stored already, with its page count (and
+ * title, when given) and the current slide clamped into range.
  */
 export async function replaceHostedPdf(
   db: Db,
   row: { id: string; pdf_path: string; current_slide: number | null },
-  upload: { buffer: Buffer; totalSlides: number; filename?: string },
+  upload: { path: string; totalSlides: number; filename?: string },
 ): Promise<Replaced> {
-  const path = await storeDeckFile(db, row.id, upload.buffer);
-  if (!path || !(await retireDeckFile(db, row.id, row.pdf_path))) {
-    if (path) await discardDeckFile(db, path);
+  const { path } = upload;
+  if (!(await retireDeckFile(db, row.id, row.pdf_path))) {
+    await discardDeckFile(db, path);
     return { ok: false, status: 500, error: "Failed to save PDF" };
   }
 
