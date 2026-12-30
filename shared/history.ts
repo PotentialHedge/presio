@@ -2,7 +2,7 @@
 // the shape of a log, where it's at (its head), what a device with some head
 // is missing, and what an entry's hash covers. A one-sided change to the
 // preimage would silently fork every history, so it lives here once.
-// client/src/lib/plugins/history.ts and server/history.ts build on it.
+// client/src/lib/plugins/history.ts and server/live/historyStore.ts build on it.
 
 export interface HistoryEntry {
   seq: number;

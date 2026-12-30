@@ -7,7 +7,6 @@ import { LanAddressField } from "@/components/LanAddressField";
 import type { LanStatus } from "@/lib/joinUrl";
 import { ShareEmptyState } from "@/components/ShareEmptyState";
 import { authEnabled } from "@/lib/authMode";
-import { sharingAvailable } from "@/lib/siteMode";
 
 // Share overlay shared by desktop and mobile. For a local (not-yet-synced)
 // session it prompts the presenter to sync online; otherwise it shows the QR
@@ -67,9 +66,7 @@ export function ShareDialog({
       {local ? (
         <>
           <p className="text-sm text-muted-foreground text-center">
-            {!sharingAvailable
-              ? "This presentation is local to this browser. Open the viewer in another window or on another screen of this computer."
-              : authEnabled
+            {authEnabled
               ? "This presentation is local to this browser. Sync it online to let viewers join from any device."
               : "This presentation is local to this browser. Share it on your network to let other devices here join — open Presio at this machine's LAN IP (not localhost) so the code and QR are reachable."}
           </p>

@@ -26,7 +26,7 @@ function filenameHeaders(filename: string): { disposition: string; encoded: stri
   return { disposition: `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${encoded}.pdf`, encoded };
 }
 
-export function registerHandoffRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
+export function registerHandoffRoutes(app: express.Express, { db, live }: RouteDeps) {
   /**
    * POST /api/present — upload a PDF; get a URL that opens a local presentation
    * (skips share). The PDF is staged briefly, then moved into the browser.
@@ -77,8 +77,7 @@ export function registerHandoffRoutes(app: express.Express, { db, io, socketStat
         buffer: file.buffer,
         originalName: file.originalname,
         baseUrl: baseUrl(req),
-        io,
-        socketState,
+        live,
       });
       if (!result.ok) {
         res.status(result.status).json({ error: result.error });

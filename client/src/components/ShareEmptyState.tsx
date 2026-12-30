@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authEnabled } from "@/lib/authMode";
-import { sharingAvailable } from "@/lib/siteMode";
 import { idbGet } from "@/lib/localStore";
 import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
 import { SyncedSlots } from "@/components/SyncedSlots";
@@ -58,15 +57,13 @@ export function ShareEmptyState({
         <QrCode size={40} className="text-muted-foreground/40" strokeWidth={1.5} />
         <p className="text-sm font-medium">No join code yet</p>
         <p className="text-xs text-muted-foreground max-w-xs">
-          {!sharingAvailable
-            ? "This deck lives in this browser. This version of Presio can't share decks with other devices yet."
-            : authEnabled
+          {authEnabled
             ? "This deck lives in this browser. Syncing it online creates a code and QR that viewers can join from any device."
             : "This deck lives in this browser. Sharing it on your network creates a code and QR that other devices here can join."}
         </p>
       </div>
 
-      {!sharingAvailable ? null : !authEnabled ? (
+      {!authEnabled ? (
         // Offline build: no accounts, but the server can still host the deck
         // for other devices on the same network. Uploading it flips the
         // session to server-hosted so LAN viewers can fetch the PDF.
@@ -87,7 +84,7 @@ export function ShareEmptyState({
       ) : (
         <Button onClick={onLogin} disabled={syncing}>Log in to share</Button>
       )}
-      {sharingAvailable && oversizeReason && (
+      {oversizeReason && (
         <p className="text-xs text-muted-foreground text-center max-w-xs">{oversizeReason}</p>
       )}
     </div>

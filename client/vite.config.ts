@@ -99,7 +99,7 @@ export default defineConfig({
     // refuses to serve from.
     fs: { allow: [".", "../shared"] },
     proxy: {
-      "/api": "http://localhost:3001",
+      "/api": { target: "http://localhost:3001", ws: true },
       // Local mode's uploaded decks (server/local/blobStore.ts).
       "/files": "http://localhost:3001",
       "/mcp": "http://localhost:3001",
@@ -116,10 +116,6 @@ export default defineConfig({
       "/check.md": "http://localhost:3001",
       "/plugins.md": "http://localhost:3001",
       "/schema": "http://localhost:3001",
-      "/socket.io": {
-        target: "http://localhost:3001",
-        ws: true,
-      },
     },
   },
   test: {

@@ -6,7 +6,7 @@ import type express from "express";
 import { isValidTotalSlides } from "../../validation.js";
 import { fetchRemotePdfMeta } from "../../lib/remotePdf.js";
 import { countDeckPages } from "../../lib/pdfDoc.js";
-import { announceDeck, clampSlide, replaceHostedPdf } from "../../lib/hostedDeck.js";
+import { clampSlide, replaceHostedPdf } from "../../lib/hostedDeck.js";
 import { deckUrl } from "../../lib/deckFiles.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { likelyIntendedCode } from "../../lib/codeTypos.js";
@@ -16,7 +16,7 @@ import type { RouteDeps } from "./index.js";
 /** How long after an ended session's start a new one still counts as its continuation. */
 const SUCCESSOR_WINDOW_MS = 12 * 60 * 60 * 1000;
 
-export function registerDeckRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
+export function registerDeckRoutes(app: express.Express, { db, live }: RouteDeps) {
   // Replace a synced presentation's PDF in place, keeping its id, code,
   // controller token and passphrase. Two callers:
   //
@@ -67,8 +67,8 @@ export function registerDeckRoutes(app: express.Express, { db, io, socketState }
     // says where the deck is now, so viewers aren't made to download identical
     // slides again.
     const { pdfUrl } = result;
-    if (filename) announceDeck({ io, socketState }, row.id, { filename, totalSlides, pdfUrl });
-    else io?.to(row.id).emit("deck_moved", { pdfUrl });
+    if (filename) await live.deckUpdated(row.id, { filename, totalSlides, pdfUrl });
+    else await live.deckMoved(row.id, pdfUrl);
 
     res.json({ ok: true, totalSlides, filename: filename || row.filename, pdfUrl });
   });
@@ -145,7 +145,7 @@ export function registerDeckRoutes(app: express.Express, { db, io, socketState }
       return;
     }
 
-    announceDeck({ io, socketState }, String(req.params.id), { filename: row.filename, totalSlides });
+    await live.deckUpdated(row.id, { filename: row.filename, totalSlides });
     res.json({ ok: true, totalSlides, filename: row.filename });
   });
 

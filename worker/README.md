@@ -3,16 +3,15 @@
 The Express app from `server/`, run by a Worker. `src/index.ts` stands where
 `server/index.ts` does on Node.
 
-**Not finished**: there are no live sessions here yet. Accounts and decks kept in
-the browser work, and so do `/api/present`, `/api/check` and MCP; the routes that
-share a deck answer `501` (`server/routes/unavailable.ts`) and the page doesn't
-offer them. It is deployed
+**Not finished**: uploads from the page are read in memory, one at a time and up to
+25 MB, until they are streamed. It is deployed
 at [next.presio.xyz](https://next.presio.xyz) as a test version, which
 staging.presio.xyz and staging.presio.ch show too.
 
 | | |
 |---|---|
 | `src/static.ts` | The client's files and `/schema`, answered before Express, with byte ranges |
+| `src/room.ts`, `src/live.ts` | A live session as a Durable Object, and the way to it |
 | `src/files.ts` | Decks and handouts from R2 at `/files/`, with byte ranges |
 | `src/accounts.ts` | `server/accounts/` with D1, Cloudflare's mail and these secrets |
 | `src/storage.ts` | D1 and R2, behind the client local mode uses for SQLite and files |

@@ -4,7 +4,7 @@
 // changes in batches with a summary (counts of identical values).
 //
 // Where the slots live depends on the deck. For a shared deck the server holds
-// them (server/audience.ts) and the presenter's page keeps a mirror, saved in
+// them (server/live/audience.ts) and the presenter's page keeps a mirror, saved in
 // this browser, that re-seeds the server after a restart. For a local deck the
 // audience is the viewer window in this browser, over the BroadcastChannel,
 // and the presenter's page holds the slots itself. usePluginHost supplies the

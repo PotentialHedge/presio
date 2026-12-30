@@ -3,25 +3,17 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import request from "supertest";
-import type { Server } from "socket.io";
 import type { Db } from "./local/sqlClient.js";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
 import { FakeDb, type SessionRow } from "./test/fakeDb.js";
+import { fakeLive } from "./test/fakeLive.js";
 
-// A no-op io stand-in: the DELETE route only calls io.in(id).fetchSockets(),
-// and the deck-update path broadcasts via io.to(id).emit(). Emissions are
-// recorded so tests can assert viewers were told to reload.
-const fakeEmissions: { room: string; event: string; payload: unknown }[] = [];
-const fakeIo = {
-  in: () => ({ fetchSockets: async () => [] }),
-  to: (room: string) => ({
-    emit: (event: string, payload?: unknown) => fakeEmissions.push({ room, event, payload }),
-  }),
-} as unknown as Server;
+// Recorded so tests can assert viewers were told to reload.
+const { live, emissions: fakeEmissions } = fakeLive();
 
 function appWith(fake: FakeDb) {
-  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, io: fakeIo, site: nodeSite });
+  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, live, site: nodeSite });
 }
 
 const future = () => new Date(Date.now() + 86_400_000).toISOString();

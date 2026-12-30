@@ -6,7 +6,46 @@ declare module "*.txt" {
   const text: string;
   export default text;
 }
+interface WebSocket {
+  accept(): void;
+  serializeAttachment(value: unknown): void;
+  deserializeAttachment(): unknown;
+}
+declare class WebSocketPair {
+  0: WebSocket;
+  1: WebSocket;
+}
+declare class WebSocketRequestResponsePair {
+  constructor(request: string, response: string);
+}
+interface DurableObjectState {
+  storage: {
+    kv: {
+      get(key: string): unknown;
+      put(key: string, value: unknown): void;
+      delete(key: string): boolean;
+      list(options: { prefix: string }): Iterable<[string, unknown]>;
+    };
+    getAlarm(): Promise<number | null>;
+    setAlarm(time: number): Promise<void>;
+    deleteAlarm(): Promise<void>;
+    deleteAll(): Promise<void>;
+  };
+  acceptWebSocket(ws: WebSocket): void;
+  getWebSockets(): WebSocket[];
+  setWebSocketAutoResponse(pair: WebSocketRequestResponsePair): void;
+}
+
 declare module "cloudflare:workers" {
+  export class DurableObject {
+    protected ctx: DurableObjectState;
+    constructor(ctx: DurableObjectState, env: unknown);
+  }
+  interface Rooms {
+    jurisdiction(name: string): Rooms;
+    idFromName(name: string): unknown;
+    get(id: unknown): import("./room.js").SessionRoom;
+  }
   interface D1Statement {
     bind(...params: unknown[]): D1Statement;
     all(): Promise<{ results: Record<string, unknown>[] }>;
@@ -34,6 +73,7 @@ declare module "cloudflare:workers" {
   export const env: {
     EMAIL: { send(mail: { from: { name: string; email: string }; to: string; subject: string; text: string; html: string }): Promise<unknown> };
     ASSETS: { fetch(request: Request | string): Promise<Response> };
+    ROOMS: Rooms;
     DB: D1Database;
     FILES: R2Bucket;
     VERSION: { timestamp?: string };

@@ -29,7 +29,7 @@ export const collectsAudience = (manifest: Pick<PluginManifest, "surfaces" | "pe
 export async function askAudience<T>(event: string, args: unknown): Promise<T> {
   let reply: (T & { error?: string }) | undefined;
   try {
-    reply = await socket.timeout(AUDIENCE_ACK_MS).emitWithAck(event, args);
+    reply = await socket.ask(event, args, AUDIENCE_ACK_MS);
   } catch {
     throw new Error("Couldn't reach the server");
   }
@@ -82,7 +82,7 @@ export function sharedHistoryLink(
   isPresenter: boolean,
   localBlob: (sha: string) => Promise<Blob | null>
 ): HistoryLink & { retryUploads(): void } {
-  const ask = async <T,>(event: string, args: unknown): Promise<T> => socket.timeout(HISTORY_ACK_MS).emitWithAck(event, args);
+  const ask = <T,>(event: string, args: unknown): Promise<T> => socket.ask(event, args, HISTORY_ACK_MS);
   const blobUrl = (sha: string) => `/api/sessions/${encodeURIComponent(id)}/blobs/${sha}`;
   // Blobs that couldn't be uploaded yet (offline): tried again on reconnecting.
   const unsent = new Map<string, Blob>();

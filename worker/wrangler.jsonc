@@ -35,6 +35,9 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-files", "jurisdiction": "eu" }],
+  // A live session each (src/room.ts).
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SessionRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionRoom"] }],
   // Codes for confirming an address and resetting a password.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@presio.xyz"] }],
   // The cleanup server/index.ts runs on a timer.
@@ -44,6 +47,8 @@
     "NODE_ENV": "production",
     "PUBLIC_BASE_URLS": "https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
     "PRESIO_TEST_SITE": "true",
+    // Live sessions stay in the EU, like the database and the files.
+    "ROOMS_JURISDICTION": "eu",
     // Accounts are on once the secret AUTH_SECRET is set (src/accounts.ts).
     "MAIL_FROM": "noreply@presio.xyz",
     // The bot check on signing in; its secret is TURNSTILE_SECRET_KEY.
@@ -56,10 +61,12 @@
       { "binding": "DB", "database_name": "presio-preview", "database_id": "1aaeec7b-f210-4702-99e6-d0ed303f43f9" }
     ],
     "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-preview-files", "jurisdiction": "eu" }],
+    "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SessionRoom" }] },
     "version_metadata": { "binding": "VERSION" },
     "vars": {
       "NODE_ENV": "production",
-      "PRESIO_TEST_SITE": "true"
+      "PRESIO_TEST_SITE": "true",
+      "ROOMS_JURISDICTION": "eu"
     }
   }
 }

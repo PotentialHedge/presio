@@ -3,7 +3,7 @@
 // and every other device in the session.
 //
 // A plugin commits ops; something puts them in one order — the server while a
-// deck is shared (server/history.ts), this page for a local deck — and every
+// deck is shared (server/live/historyStore.ts), this page for a local deck — and every
 // device applies the same entries in the same order to the same starting
 // point, so every copy of the plugin's state comes out the same. Until its op
 // comes back ordered, a commit is "pending": shown at once on this device, on

@@ -2,15 +2,12 @@
 // /api/sessions/:id) or by the hourly sweep of expired ones (index.ts).
 
 import type { Db } from "../local/sqlClient.js";
-import type { Server } from "socket.io";
+import type { Live } from "../live/types.js";
 import { removeOldVersions } from "./deckFiles.js";
-import { clearSessionState, type SocketState } from "../socket/index.js";
 
 export interface LiveDeps {
   db: Db;
-  /** Null where there are no live sessions (worker/, for now). */
-  io: Server | null;
-  socketState?: SocketState;
+  live: Live;
 }
 
 /** Rows ended per statement: D1 takes at most 100 parameters. */
@@ -24,8 +21,8 @@ const BATCH = 50;
  * with no feedback to anyone.
  */
 export async function endSessions(
-  { db, io, socketState }: LiveDeps,
-  sessions: { id: string; pdf_path: string | null }[],
+  { db, live }: LiveDeps,
+  sessions: { id: string; pdf_path: string | null; local: boolean }[],
 ): Promise<void> {
   if (!sessions.length) return;
   const paths = sessions.map((s) => s.pdf_path).filter((p): p is string => !!p);
@@ -35,14 +32,6 @@ export async function endSessions(
     const ids = sessions.slice(i, i + BATCH).map((s) => s.id);
     await db.from("sessions").update({ status: "expired" }).in("id", ids);
   }
-
-  if (!io) return;
-  for (const { id } of sessions) {
-    const sockets = await io.in(id).fetchSockets();
-    for (const s of sockets) {
-      s.emit("session_ended");
-      s.disconnect(true);
-    }
-    if (socketState) clearSessionState(socketState, id);
-  }
+  // A local deck was never live here.
+  for (const { id, local } of sessions) if (!local) await live.end(id);
 }

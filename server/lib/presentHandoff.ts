@@ -1,10 +1,9 @@
 import type { Db } from "../local/sqlClient.js";
-import type { Server } from "socket.io";
 import { nanoid } from "nanoid";
 import { countDeckPages } from "./pdfDoc.js";
 import { safeEqual } from "../auth.js";
-import type { SocketState } from "../socket/index.js";
-import { announceDeck, clampSlide, replaceHostedPdf } from "./hostedDeck.js";
+import type { Live } from "../live/types.js";
+import { clampSlide, replaceHostedPdf } from "./hostedDeck.js";
 import { deckTitle } from "./upload.js";
 import type { PdfGenerator } from "../../shared/pdfGenerator.js";
 import { generatePassphrase, insertSession, ownedExpiry } from "./sessionRows.js";
@@ -105,8 +104,7 @@ export async function updatePresentDeck(
     buffer: Buffer;
     originalName?: string;
     baseUrl: string;
-    io?: Server | null;
-    socketState?: SocketState;
+    live: Live;
   }
 ): Promise<PresentUpdateResult> {
   const { data: row, error } = await db
@@ -166,7 +164,7 @@ export async function updatePresentDeck(
   if (!replaced.ok) return replaced;
 
   // Everyone in the room reloads the new bytes live, as with any other replacement.
-  announceDeck(opts, row.id, { filename, totalSlides, pdfUrl: replaced.pdfUrl });
+  await opts.live.deckUpdated(row.id, { filename, totalSlides, pdfUrl: replaced.pdfUrl });
 
   return {
     ok: true,

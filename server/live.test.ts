@@ -1,16 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import http from "http";
-import { Server } from "socket.io";
-import { io as ioClient, type Socket } from "socket.io-client";
+import { WebSocket } from "ws";
 import type { Db } from "./local/sqlClient.js";
-import { registerSocketHandlers, createSocketState } from "./socket/index.js";
+import { NodeLive } from "./live/node.js";
 import { FakeDb } from "./test/fakeDb.js";
 
 let server: http.Server;
-let io: Server;
+let live: NodeLive;
 let fake: FakeDb;
 let url: string;
-const clients: Socket[] = [];
+const clients: Window[] = [];
 
 const SESSION = {
   id: "SESS01",
@@ -20,24 +19,49 @@ const SESSION = {
   note_prefix: "note:",
 };
 
+/** A window's end of the connection. */
+class Window {
+  private ws = new WebSocket(`${url}/api/live/${SESSION.id}`);
+  private listeners = new Map<string, ((data: unknown) => void)[]>();
+  constructor() {
+    this.ws.on("message", (raw) => {
+      const { e, d } = JSON.parse(raw.toString());
+      const waiting = this.listeners.get(e) ?? [];
+      this.listeners.delete(e);
+      for (const l of waiting) l(d);
+    });
+  }
+  once(event: string, listener: (data: unknown) => void) {
+    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+  }
+  emit(event: string, data?: unknown) {
+    const text = JSON.stringify({ e: event, d: data });
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(text);
+    else this.ws.once("open", () => this.ws.send(text));
+  }
+  disconnect() {
+    this.ws.close();
+  }
+}
+
 beforeAll(async () => {
   server = http.createServer();
-  io = new Server(server);
   fake = new FakeDb([SESSION]);
-  // The handlers read `fake.rows` live, so reseeding in beforeEach is reflected.
-  registerSocketHandlers(io, fake as unknown as Db, createSocketState());
+  // The rooms read `fake.rows` live, so reseeding in beforeEach is reflected.
+  live = new NodeLive(fake as unknown as Db);
+  live.attach(server);
   await new Promise<void>((r) => server.listen(0, r));
   const addr = server.address();
-  if (addr && typeof addr === "object") url = `http://localhost:${addr.port}`;
+  if (addr && typeof addr === "object") url = `ws://localhost:${addr.port}`;
 });
 
 afterAll(() => {
-  io.close();
   server.close();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   // Reset session state between tests.
+  await live.end(SESSION.id);
   fake.rows = [{ ...SESSION }];
 });
 
@@ -45,25 +69,25 @@ afterEach(() => {
   while (clients.length) clients.pop()?.disconnect();
 });
 
-function connect(): Socket {
-  const s = ioClient(url, { transports: ["websocket"], forceNew: true });
+function connect(): Window {
+  const s = new Window();
   clients.push(s);
   return s;
 }
 
-function once<T = unknown>(s: Socket, event: string): Promise<T> {
-  return new Promise((resolve) => s.once(event, resolve));
+function once<T = unknown>(s: Window, event: string): Promise<T> {
+  return new Promise((resolve) => s.once(event, resolve as (data: unknown) => void));
 }
 
 // Join and resolve with the granted session_state.
-function join(s: Socket, role: string, token?: string): Promise<{ role: string }> {
+function join(s: Window, role: string, token?: string): Promise<{ role: string }> {
   const p = once<{ role: string }>(s, "session_state");
-  s.emit("join_session", { sessionId: SESSION.id, role, token });
+  s.emit("join_session", { role, token });
   return p;
 }
 
 // Resolve true if `event` does NOT fire within `ms` (i.e. the action was ignored).
-function notReceived(s: Socket, event: string, ms = 150): Promise<boolean> {
+function notReceived(s: Window, event: string, ms = 150): Promise<boolean> {
   return new Promise((resolve) => {
     const t = setTimeout(() => resolve(true), ms);
     s.once(event, () => {

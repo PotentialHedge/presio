@@ -7,7 +7,6 @@ import { idbGet } from "@/lib/localStore";
 import { isLocalDeckId } from "@/lib/localId";
 import { useAuth } from "@/hooks/useAuth";
 import { authEnabled } from "@/lib/authMode";
-import { sharingAvailable } from "@/lib/siteMode";
 import { useClaim } from "@/hooks/useClaim";
 import { LoginDialog } from "@/components/LoginDialog";
 import { LanAddressField } from "@/components/LanAddressField";
@@ -125,9 +124,7 @@ export default function Share() {
 
             <p className="text-sm text-muted-foreground">
               {local
-                ? !sharingAvailable
-                  ? "This presentation stays in your browser. Viewers can join in another window or tab on this device and browser."
-                  : authEnabled
+                ? authEnabled
                   ? "This presentation stays in your browser. Viewers can join in another window or tab on this device and browser. Log in and sync to share online."
                   : "This presentation stays in your browser. Share it on your network to let other devices here join — open Presio at this machine's LAN IP (not localhost) so the code and QR are reachable."
                 : "Share this code or scan the QR to join as a viewer"}
@@ -163,11 +160,11 @@ export default function Share() {
           {showOverlay ? (
             <div className="flex justify-center">
               <Button
-                variant={sharingAvailable ? "ghost" : "default"}
-                className={sharingAvailable ? "text-muted-foreground hover:text-foreground" : ""}
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
                 onClick={() => start("controller")}
               >
-                {!sharingAvailable ? "Start presentation" : loggedIn || !authEnabled ? "Keep it local" : "Continue without login"}
+                {loggedIn || !authEnabled ? "Keep it local" : "Continue without login"}
               </Button>
             </div>
           ) : (

@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest";
 import express from "express";
 import request from "supertest";
 import type os from "node:os";
-import type { Server } from "socket.io";
 import type { Db } from "./local/sqlClient.js";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
 import { FakeDb } from "./test/fakeDb.js";
+import { fakeLive } from "./test/fakeLive.js";
 import { registerLanAddressRoute } from "./routes/lanAddress.js";
 import {
   addressFromEnv,
@@ -15,7 +15,6 @@ import {
   isReachableFromLan,
 } from "./lib/lanAddress.js";
 
-const fakeIo = { in: () => ({ fetchSockets: async () => [] }) } as unknown as Server;
 
 type Interfaces = NodeJS.Dict<os.NetworkInterfaceInfo[]>;
 
@@ -121,7 +120,7 @@ describe("GET /api/lan-address", () => {
     const app = createApp({
       db: new FakeDb([]) as unknown as Db,
       accounts: null,
-      io: fakeIo,
+      live: fakeLive().live,
       site: nodeSite,
     });
     const res = await request(app).get("/api/lan-address");

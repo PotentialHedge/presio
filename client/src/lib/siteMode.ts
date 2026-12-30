@@ -6,7 +6,3 @@ function meta(name: string): string | undefined {
 
 /** A public test version (next.presio.xyz), which the home page says it is. */
 export const testSite = meta("presio-test-site") === "true";
-
-/** Whether this server can share decks at all. Without it only decks kept in
- *  this browser work, and the share surfaces say so instead of offering it. */
-export const sharingAvailable = meta("presio-sharing") !== "off";

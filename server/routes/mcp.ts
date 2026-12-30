@@ -1,5 +1,4 @@
 import type express from "express";
-import type { Server } from "socket.io";
 import type { Db } from "../local/sqlClient.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -12,15 +11,10 @@ import { agentDoc } from "./agentDocs.js";
 import { currentUser } from "../auth.js";
 import { MAX_AGENT_PDF_BYTES, MAX_MCP_PDF_BYTES } from "../../shared/limits.js";
 import type { Site } from "../lib/site.js";
-import type { SocketState } from "../socket/index.js";
+import type { Live } from "../live/types.js";
 
-/** Live-broadcast deps, so an MCP deck replacement reaches viewers exactly as
- *  the REST one does. Without them `updatePresentDeck` silently skips the
- *  `deck_updated` emit and leaves everyone watching a synced deck on the old
- *  slides with stale drawings. */
 export interface McpDeps {
-  io?: Server | null;
-  socketState?: SocketState;
+  live: Live;
   site: Site;
 }
 
@@ -83,8 +77,7 @@ function createPresioMcp(db: Db, origin: string, req: express.Request, deps: Mcp
           buffer,
           originalName: filename || "",
           baseUrl: origin,
-          io: deps.io,
-          socketState: deps.socketState,
+          live: deps.live,
         });
         if (!result.ok) {
           return { content: [{ type: "text" as const, text: result.error }], isError: true };

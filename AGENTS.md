@@ -7,7 +7,7 @@ Coding agents working in this repository.
 **Presio** — PDF presentation app (local-by-default + optional online sync).
 
 - `client/` — Vite + React SPA
-- `server/` — Express + Socket.IO + SQLite; accounts in `server/accounts/` (Better Auth, off unless `PRESIO_AUTH=on`)
+- `server/` — Express + SQLite; live sessions over WebSockets in `server/live/`; accounts in `server/accounts/` (Better Auth, off unless `PRESIO_AUTH=on`)
 - `schema/` — JSON schemas for sidecar formats
 - `worker/` — the same server on Cloudflare Workers, in progress (next.presio.xyz); OpenTofu for it in `infra/`. See `worker/README.md`
 - `vscode/` — VS Code extension previewing a deck with Presio's renderer (webview: `client/src/embed/`, see `vscode/README.md`)
@@ -31,7 +31,7 @@ These are served live by the Express app (not static files):
 
 Sources: `server/agent/content/`, `server/routes/agentDocs.ts`, `server/routes/mcp.ts`, `server/lib/presentHandoff.ts`.
 
-Plugins: `client/public/plugin-frame.html` (frame + `window.presio` runtime), `client/src/lib/plugins/` (host), `client/plugins/` (built-in plugins in TS/React, bundled by `client/plugins/build.ts`), `client/public/plugins/` (plugin template), relay in `server/socket/plugins.ts`.
+Plugins: `client/public/plugin-frame.html` (frame + `window.presio` runtime), `client/src/lib/plugins/` (host), `client/plugins/` (built-in plugins in TS/React, bundled by `client/plugins/build.ts`), `client/public/plugins/` (plugin template), relay in `server/live/plugins.ts`.
 
 ## Dev
 

@@ -8,7 +8,7 @@ import { endSessions } from "../../lib/sessionLifecycle.js";
 import { generatePassphrase } from "../../lib/sessionRows.js";
 import type { RouteDeps } from "./index.js";
 
-export function registerAccessRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
+export function registerAccessRoutes(app: express.Express, { db, live }: RouteDeps) {
   // Mint — or hand back — the shared-control passphrase. It is created on first
   // need rather than at session creation: most decks are never co-presented,
   // and a deck that was never shared has no row to hold one. Same
@@ -63,9 +63,9 @@ export function registerAccessRoutes(app: express.Express, { db, io, socketState
 
   // Only the controller (who holds the token) may end a presentation.
   app.delete("/api/sessions/:id", async (req, res) => {
-    const row = await loadControlledSession(db, req, res, "id, pdf_path, controller_token", { activeOnly: false });
+    const row = await loadControlledSession(db, req, res, "id, pdf_path, local, controller_token", { activeOnly: false });
     if (!row) return;
-    await endSessions({ db, io, socketState }, [row]);
+    await endSessions({ db, live }, [row]);
     res.json({ ok: true });
   });
 }

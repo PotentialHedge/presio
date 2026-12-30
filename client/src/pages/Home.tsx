@@ -28,7 +28,7 @@ import { track } from "@/lib/analytics";
 import { matchReupload } from "@/lib/reupload";
 import { loadExternalPdfMeta, createExternalSession } from "@/lib/externalSession";
 import type { RecentDeck } from "@/lib/recentDecks";
-import { sharingAvailable, testSite } from "@/lib/siteMode";
+import { testSite } from "@/lib/siteMode";
 import { controllerHeaders } from "@/lib/sessionAuth";
 import { useAuth } from "@/hooks/useAuth";
 import { useRecentDecks } from "@/hooks/useRecentDecks";
@@ -614,7 +614,6 @@ export default function Home() {
                 </label>
               )}
 
-              {sharingAvailable && (
               <form onSubmit={submitUrl} className="mt-3.5 flex gap-2">
                 <input
                   type="url"
@@ -630,12 +629,9 @@ export default function Home() {
                   </Button>
                 )}
               </form>
-              )}
 
               {error && <p className="mt-3 text-center text-sm text-destructive">{error}</p>}
 
-              {sharingAvailable && (
-              <>
               <div className="relative my-4">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
@@ -646,8 +642,6 @@ export default function Home() {
               </div>
 
               <JoinCodeInput />
-              </>
-              )}
 
               <RecentDeckList
                 recents={recents}

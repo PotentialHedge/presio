@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/assets.ts",
     "predev": "wrangler d1 migrations apply presio --local",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var ROOMS_JURISDICTION:",
     "deploy": "node scripts/deploy.ts",
     "preview": "node scripts/preview.ts",
     "typecheck": "tsc --noEmit"

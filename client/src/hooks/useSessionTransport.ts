@@ -10,7 +10,6 @@ import { startClockSync } from "@/lib/clock";
 import { getSessionAuth } from "@/lib/utils";
 import { isAudienceZoom, NO_ZOOM, type AudienceZoom } from "@/lib/audienceZoom";
 import { checkProtocol } from "@/lib/protocol";
-import { trackSocketTransport } from "@/lib/socketTransport";
 
 /** The error a viewer shows once its synced session has been ended. */
 export const SESSION_ENDED = "This presentation has ended";
@@ -126,55 +125,27 @@ export function useSessionTransport({
 
     const { controllerToken } = getSessionAuth(id!);
 
-    // Re-emit join on every (re)connect, not just the first mount. Socket.io
-    // transparently reconnects after a network blip, server restart, or a
-    // sleeping laptop, but the reconnected socket is in no room and would
-    // silently miss every broadcast until it re-joins (looking connected the
-    // whole time). The server answers join_session with full session_state, so
-    // this also reconciles anything that changed while we were away, and
-    // re-registers the controller after a server restart wiped its in-memory map.
+    // Join on every (re)connect, not just the first: the server knows nothing of a
+    // new connection. It answers with the full state, so this also makes up for
+    // whatever changed while we were away.
     const join = () => {
       // A dropped connection is what a deploy looks like from here.
       void checkProtocol();
-      socket.emit("join_session", { sessionId: id, role: requestedRole, token: controllerToken });
+      socket.emit("join_session", { role: requestedRole, token: controllerToken });
     };
 
     socket.on("connect", join);
-    socket.connect();
-    startClockSync();
-    const stopTransportCount = trackSocketTransport(requestedRole);
     if (socket.connected) join();
+    socket.connect(id!);
+    startClockSync();
 
-    // Re-request authoritative state when a viewer's tab returns to the
-    // foreground — background tabs get frozen and can miss broadcasts.
+    // Ask for the state again when a viewer's tab returns to the foreground:
+    // background tabs get frozen and can miss broadcasts. Not the controller, which
+    // drives the state: it could be yanked back mid-advance.
     const reconcile = () => {
       if (requestedRole === "viewer" && !document.hidden && socket.connected) join();
     };
     document.addEventListener("visibilitychange", reconcile);
-
-    // Recovery / reconciliation watchdog. While disconnected, every role nudges
-    // the socket to reconnect on a fast 5s cadence so a dropped connection comes
-    // back quickly instead of waiting out socket.io's backoff. While connected,
-    // viewers re-request state on a slow backstop interval in case a broadcast
-    // was ever dropped without a disconnect — kept infrequent and skipped while
-    // hidden so a large audience can't hammer the server. The controller is
-    // excluded from the backstop: it drives state, so reconciling it from the
-    // server could yank it back mid-advance.
-    const RECONNECT_EVERY_MS = 5000;
-    const RECONCILE_EVERY_MS = 30000;
-    let sinceReconcile = 0;
-    const watchdog = setInterval(() => {
-      if (!socket.connected) {
-        socket.connect(); // idempotent; nudges reconnection if it stalled
-        sinceReconcile = 0;
-        return;
-      }
-      sinceReconcile += RECONNECT_EVERY_MS;
-      if (sinceReconcile >= RECONCILE_EVERY_MS && requestedRole === "viewer" && !document.hidden) {
-        sinceReconcile = 0;
-        join();
-      }
-    }, RECONNECT_EVERY_MS);
 
     socket.on("session_state", ({ currentSlide, totalSlides, role: grantedRole, zoom, pdfUrl, filename }) => {
       const url = urlIn(pdfUrl);
@@ -250,10 +221,6 @@ export function useSessionTransport({
         navigate("/", { replace: true });
         return;
       }
-      // Nothing left to rejoin: stop the watchdog reconnecting the whole
-      // audience every few seconds into a "Session not found".
-      clearInterval(watchdog);
-      socket.off("connect", join);
       setError(SESSION_ENDED);
     });
 
@@ -261,8 +228,6 @@ export function useSessionTransport({
       channel.close();
       channelRef.current = null;
       document.removeEventListener("visibilitychange", reconcile);
-      clearInterval(watchdog);
-      stopTransportCount();
       socket.off("connect", join);
       socket.off("session_state");
       socket.off("slide_update");
