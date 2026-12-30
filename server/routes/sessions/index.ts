@@ -17,7 +17,7 @@ import { registerAccessRoutes } from "./access.js";
 
 export interface RouteDeps {
   supabase: SupabaseClient;
-  io: Server;
+  io: Server | null;
   socketState?: SocketState;
 }
 

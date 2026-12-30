@@ -66,7 +66,8 @@ curl -s -F file=@deck.pdf BASE/api/check
 
 ## Limits
 
-- PDF ≤ 50MB, ≤ 3000 pages
+- PDF ≤ 25MB (10MB through MCP), ≤ 3000 pages
+- **503** with a `Retry-After` header means the server is busy with another upload: wait that long and send the same request again.
 - No auth required for present/check
 - Handoff `url` works until a browser claims it (then the server copy is deleted); unclaimed handoffs expire after 24 hours (7 days when authenticated)
 - Present creates a **local** session after the browser opens the link (PDF leaves the server)

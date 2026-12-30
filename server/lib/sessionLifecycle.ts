@@ -5,6 +5,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Server } from "socket.io";
 import { clearSessionState, type SocketState } from "../socket/index.js";
 
+export interface LiveDeps {
+  supabase: SupabaseClient;
+  /** Null where there are no live sessions (worker/, for now). */
+  io: Server | null;
+  socketState?: SocketState;
+}
+
+/** Rows ended per statement: D1 takes at most 100 parameters. */
+const BATCH = 50;
+
 /**
  * Removes the sessions' PDFs, marks them expired (the rows are kept as a
  * record), and tells every window still connected before dropping it. Without
@@ -13,14 +23,18 @@ import { clearSessionState, type SocketState } from "../socket/index.js";
  * with no feedback to anyone.
  */
 export async function endSessions(
-  { supabase, io, socketState }: { supabase: SupabaseClient; io: Server; socketState?: SocketState },
+  { supabase, io, socketState }: LiveDeps,
   sessions: { id: string; pdf_path: string | null }[],
 ): Promise<void> {
   if (!sessions.length) return;
   const paths = sessions.map((s) => s.pdf_path).filter((p): p is string => !!p);
   if (paths.length) await supabase.storage.from("presentations").remove(paths);
-  await supabase.from("sessions").update({ status: "expired" }).in("id", sessions.map((s) => s.id));
+  for (let i = 0; i < sessions.length; i += BATCH) {
+    const ids = sessions.slice(i, i + BATCH).map((s) => s.id);
+    await supabase.from("sessions").update({ status: "expired" }).in("id", ids);
+  }
 
+  if (!io) return;
   for (const { id } of sessions) {
     const sockets = await io.in(id).fetchSockets();
     for (const s of sockets) {

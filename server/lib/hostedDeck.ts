@@ -16,7 +16,7 @@ export function clampSlide(current: number | null | undefined, totalSlides: numb
  * keyed by slide number) and tell everyone in the room, who reload it live.
  */
 export function announceDeck(
-  { io, socketState }: { io?: Server; socketState?: SocketState },
+  { io, socketState }: { io?: Server | null; socketState?: SocketState },
   sessionId: string,
   deck: { filename: string; totalSlides: number },
 ): void {

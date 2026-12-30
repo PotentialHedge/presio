@@ -25,7 +25,8 @@ Response:
 The `url` stays valid until a browser claims it (after that the server copy is gone and the link is dead); unclaimed handoffs expire after 24 hours (7 days when authenticated). `filename` is the display title — the uploaded name minus its `.pdf` extension.
 
 - No auth required. Optional `Authorization: Bearer <supabase-jwt>` attaches ownership.
-- Max PDF size: 50MB. Max pages: 3000.
+- Max PDF size: 25MB (10MB through MCP). Max pages: 3000.
+- **503** with a `Retry-After` header means the server is busy with another upload: wait that long and send the same request again.
 - Syncing across devices still requires a human login in the UI.
 
 ## Update an existing presentation (same link)

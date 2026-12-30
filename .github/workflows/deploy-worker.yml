@@ -4,8 +4,9 @@ name: Deploy to Cloudflare
 # next.presio.xyz and staging.presio.xyz (worker/README.md). To go back, revert
 # on main, or roll back at once with `npx wrangler rollback` in worker/.
 #
-# The `next` environment holds CLOUDFLARE_API_TOKEN, which can only edit that one
-# Worker, and CLOUDFLARE_ACCOUNT_ID. Only main can use the environment. DNS and
+# The `next` environment holds CLOUDFLARE_API_TOKEN, which can edit that one
+# Worker and, for migrations, the account's D1 databases, and
+# CLOUDFLARE_ACCOUNT_ID. Only main can use the environment. DNS and
 # routes are not deployed from here: they are infra/, applied by hand.
 
 on:

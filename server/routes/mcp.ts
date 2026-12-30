@@ -10,6 +10,7 @@ import { trackServer } from "../lib/analytics.js";
 import { buildCheckReport } from "./check.js";
 import { agentDoc } from "./agentDocs.js";
 import { resolveOptionalUserId } from "../auth.js";
+import { MAX_AGENT_PDF_BYTES, MAX_MCP_PDF_BYTES } from "../../shared/limits.js";
 import type { Site } from "../lib/site.js";
 import type { SocketState } from "../socket/index.js";
 
@@ -18,9 +19,17 @@ import type { SocketState } from "../socket/index.js";
  *  `deck_updated` emit and leaves everyone watching a synced deck on the old
  *  slides with stale drawings. */
 export interface McpDeps {
-  io?: Server;
+  io?: Server | null;
   socketState?: SocketState;
   site: Site;
+}
+
+const TOO_LARGE = `PDF exceeds the ${MAX_MCP_PDF_BYTES / 1024 / 1024}MB limit for MCP. Larger ones, up to ${MAX_AGENT_PDF_BYTES / 1024 / 1024}MB, can be sent to POST /api/present and /api/check.`;
+
+/** The PDF in a tool call, or null when it is too large. */
+function pdfFrom(base64: string): Buffer | null {
+  const buffer = Buffer.from(base64, "base64");
+  return buffer.length > MAX_MCP_PDF_BYTES ? null : buffer;
 }
 
 function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.Request, deps: McpDeps) {
@@ -57,7 +66,8 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
       },
     },
     async ({ pdf_base64, filename, session_id, controller_token }) => {
-      const buffer = Buffer.from(pdf_base64, "base64");
+      const buffer = pdfFrom(pdf_base64);
+      if (!buffer) return { content: [{ type: "text" as const, text: TOO_LARGE }], isError: true };
       if (session_id) {
         if (!controller_token) {
           return {
@@ -129,7 +139,8 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
       },
     },
     async ({ pdf_base64 }) => {
-      const buffer = Buffer.from(pdf_base64, "base64");
+      const buffer = pdfFrom(pdf_base64);
+      if (!buffer) return { content: [{ type: "text" as const, text: TOO_LARGE }], isError: true };
       const result = await buildCheckReport(buffer, origin);
       if (!result.ok) {
         return { content: [{ type: "text" as const, text: result.error }], isError: true };

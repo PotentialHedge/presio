@@ -105,7 +105,7 @@ export async function updatePresentDeck(
     buffer: Buffer;
     originalName?: string;
     baseUrl: string;
-    io?: Server;
+    io?: Server | null;
     socketState?: SocketState;
   }
 ): Promise<PresentUpdateResult> {

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/assets.ts",
+    "predev": "wrangler d1 migrations apply presio --local",
     "dev": "wrangler dev",
     "deploy": "node scripts/deploy.ts",
     "typecheck": "tsc --noEmit"

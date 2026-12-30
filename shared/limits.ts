@@ -3,8 +3,12 @@
 // can't trust the client. Measure with jsonBytes() on both sides, so the two
 // always agree on what fits.
 
-/** Largest PDF the server accepts on an upload (sync, claim, re-upload, /api/check). */
+/** Largest PDF the server accepts from a browser (sync, claim, re-upload, handouts). */
 export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+/** Largest PDF POST /api/present and /api/check accept: they read it in memory. */
+export const MAX_AGENT_PDF_BYTES = 25 * 1024 * 1024;
+/** Largest PDF the MCP tools accept, base64-encoded inside JSON. */
+export const MAX_MCP_PDF_BYTES = 10 * 1024 * 1024;
 
 /**
  * What one plugin may keep retained: this many message types, this many bytes
