@@ -1,5 +1,28 @@
 # Changelog
 
+## [4.0.0](https://github.com/PotentialHedge/presio/compare/v3.2.0...v4.0.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* a server set up with Supabase can't run this version. Login tokens from Presio 3 stop working.
+
+### Features
+
+* accounts of our own, in the same database, instead of Supabase ([#202](https://github.com/PotentialHedge/presio/issues/202)) ([bfdd8ed](https://github.com/PotentialHedge/presio/commit/bfdd8eda6585f60653cc71abdbce3933a516afd9))
+* every version of a shared deck gets its own file ([#200](https://github.com/PotentialHedge/presio/issues/200)) ([31aaf41](https://github.com/PotentialHedge/presio/commit/31aaf415851f90ea942784e7581ac9926195d4ba))
+* import accounts from Presio 3 ([#206](https://github.com/PotentialHedge/presio/issues/206)) ([b1c69a2](https://github.com/PotentialHedge/presio/commit/b1c69a263032bffcc3b9629325ba4c5f889a761c))
+* limits per visitor and nightly backups on Cloudflare ([#210](https://github.com/PotentialHedge/presio/issues/210)) ([9be9a68](https://github.com/PotentialHedge/presio/commit/9be9a6807d36f8df6b0a3b80c51d83064c04ef22))
+* live sessions over WebSockets, on Cloudflare too ([#208](https://github.com/PotentialHedge/presio/issues/208)) ([01eee38](https://github.com/PotentialHedge/presio/commit/01eee38e5170a28bc9c0e93b68d1e6a2422c185d))
+* serve presio.ch and presio.xyz from Cloudflare ([#211](https://github.com/PotentialHedge/presio/issues/211)) ([be8aa8b](https://github.com/PotentialHedge/presio/commit/be8aa8bcd181a71e377fb8ec6815aa880301905f))
+* stream decks from the page to storage, up to 50 MB on Cloudflare too ([#209](https://github.com/PotentialHedge/presio/issues/209)) ([4e8eba0](https://github.com/PotentialHedge/presio/commit/4e8eba0421d86ff4efe82a64f23e2673191ef136))
+
+
+### Bug Fixes
+
+* import accounts the old server confirmed by itself as unconfirmed ([#207](https://github.com/PotentialHedge/presio/issues/207)) ([3cbe19a](https://github.com/PotentialHedge/presio/commit/3cbe19abcea5ac75896ee7a723137e045a9bc5ef))
+* set accounts up on the first request, so the Worker can be deployed ([#205](https://github.com/PotentialHedge/presio/issues/205)) ([6b89858](https://github.com/PotentialHedge/presio/commit/6b898584841ca41fa6d3bb00838d53fe00181a6a))
+
 ## [3.2.0](https://github.com/PotentialHedge/presio/compare/v3.1.0...v3.2.0) (2026-12-30)
 
 
