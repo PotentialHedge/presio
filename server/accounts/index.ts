@@ -214,16 +214,28 @@ export async function createAuth(config: AccountsConfig) {
   return auth;
 }
 
-export async function createAccounts(config: AccountsConfig): Promise<Accounts> {
-  const auth = await createAuth(config);
-  const handle = toNodeHandler(auth);
+export function createAccounts(config: AccountsConfig): Accounts {
+  accountOrigins(); // Wrong settings stop the server from starting.
+
+  // Set up by the first request, not here: while Cloudflare checks an uploaded
+  // Worker by starting it, its database isn't there yet.
+  const setUp = async () => {
+    const auth = await createAuth(config);
+    return { auth, handle: toNodeHandler(auth) };
+  };
+  let ready: ReturnType<typeof setUp> | undefined;
+  const get = () =>
+    (ready ??= setUp().catch((err) => {
+      ready = undefined;
+      throw err;
+    }));
 
   return {
     handler: async (req, res) => {
       const ip = config.ipHeader ? req.get(config.ipHeader) : req.ip;
       if (ip) req.headers[IP_HEADER] = ip;
       else delete req.headers[IP_HEADER];
-      await handle(req, res);
+      await (await get()).handle(req, res);
     },
 
     async userOf(req) {
@@ -234,13 +246,13 @@ export async function createAccounts(config: AccountsConfig): Promise<Accounts> 
       const headers = fromNodeHeaders(req.headers);
       const reads = req.method === "GET" || req.method === "HEAD";
       if (!reads && req.get("origin") !== baseUrl(req)) headers.delete("cookie");
-      const session = await auth.api.getSession({ headers });
+      const session = await (await get()).auth.api.getSession({ headers });
       return session && { id: session.user.id, email: session.user.email };
     },
 
     // An ordinary login, so a new password ends it with the others.
     async createToken(userId) {
-      const { internalAdapter } = await auth.$context;
+      const { internalAdapter } = await (await get()).auth.$context;
       const session = await internalAdapter.createSession(userId, false, { expiresAt: new Date(Date.now() + API_TOKEN_MS), userAgent: "API token" });
       return session.token;
     },

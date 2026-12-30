@@ -15,7 +15,7 @@ const sendMail: SendMail = async (mail) => {
 };
 
 export const accounts: Accounts | null = AUTH_SECRET
-  ? await createAccounts({
+  ? createAccounts({
       database: env.DB as never,
       sql: d1,
       secret: AUTH_SECRET,
