@@ -9,6 +9,7 @@ Coding agents working in this repository.
 - `client/` — Vite + React SPA
 - `server/` — Express + Socket.IO + Supabase
 - `schema/` — JSON schemas for sidecar formats
+- `worker/` — the same server on Cloudflare Workers, in progress (next.presio.xyz); OpenTofu for it in `infra/`. See `worker/README.md`
 - `vscode/` — VS Code extension previewing a deck with Presio's renderer (webview: `client/src/embed/`, see `vscode/README.md`)
 
 ## Agent-facing product APIs (runtime)

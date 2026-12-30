@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # An R2 bucket, made by hand (README.md). infra/tofu.sh passes its address and
+  # An R2 bucket, made by hand (worker/README.md). infra/tofu.sh passes its address and
   # credentials in the environment.
   backend "s3" {
     bucket       = var.state_bucket
