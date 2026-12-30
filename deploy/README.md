@@ -255,13 +255,12 @@ local mode).
 
 1. Add a DNS record per viewer hostname, pointing where the app's does
    (proxied through Cloudflare). Keep each one level under the domain —
-   `viewer.presio.ch`, `staging-viewer.presio.xyz` — so the `*.domain`
+   `viewer.presio.ch`, `viewer.presio.xyz` — so the `*.domain`
    origin certificates already cover it.
 2. Set `VIEWER_HOST` (and `VIEWER_HOST_ALT` when dual-homed; they pair with
    `APP_HOST` / `APP_HOST_ALT` in order) in the stack `.env`, and add their
    `https://` origins to `ALLOWED_ORIGIN` — `gen-env.sh` does both from
-   `VIEWER_DOMAIN` / `VIEWER_DOMAIN_ALT`. Staging takes `STAGING_VIEWER_HOST`
-   (and `_ALT`).
+   `VIEWER_DOMAIN` / `VIEWER_DOMAIN_ALT`.
 3. Redeploy. Join links and QR codes now point at the viewer host; old viewer
    links on the app host redirect there, and "Switch to Controller" hands back
    to the app host to ask for the passphrase.

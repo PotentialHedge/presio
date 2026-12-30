@@ -1,7 +1,7 @@
 name: Host SSH
 description: >-
-  Join the tailnet and configure SSH for the deployment host. Shared by the PR
-  preview and staging deploy workflows, which reach the same box the same way.
+  Join the tailnet and configure SSH for the deployment host. Used by the
+  PR preview workflow.
 
 inputs:
   tailscale-authkey:

@@ -4,13 +4,12 @@
   "version": "3.1.0",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development tsx watch --import ./instrument.ts index.ts",
-    "start": "tsx --import ./instrument.ts index.ts",
+    "dev": "NODE_ENV=development tsx watch index.ts",
+    "start": "tsx index.ts",
     "test": "vitest run"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@sentry/node": "^11.10.0",
     "@supabase/supabase-js": "^2.118.0",
     "better-sqlite3": "^13.0.3",
     "cors": "^2.8.6",

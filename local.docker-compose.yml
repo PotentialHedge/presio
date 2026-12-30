@@ -62,7 +62,6 @@ services:
       args:
         VITE_SUPABASE_URL: ""
         VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ""
-        VITE_SENTRY_DSN: ""
     container_name: presio-local
     restart: unless-stopped
     ports:

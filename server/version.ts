@@ -7,3 +7,7 @@
 // "dev" means an unversioned build — a local checkout, or an image built
 // outside the release workflow.
 export const APP_VERSION = process.env.APP_VERSION || "dev";
+
+/** A public test version (next.presio.xyz): pages say so, and search engines
+ *  are asked to leave it out. */
+export const isTestSite = process.env.PRESIO_TEST_SITE === "true";

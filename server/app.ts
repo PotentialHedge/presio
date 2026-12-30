@@ -1,15 +1,10 @@
 import express from "express";
-import fs from "fs";
-import * as Sentry from "@sentry/node";
 import cors from "cors";
-import helmet from "helmet";
-import path from "path";
-import { fileURLToPath } from "url";
 import type { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getAllowedOrigins, buildCspDirectives, PLUGIN_FRAME_CSP } from "./security.js";
+import { getAllowedOrigins, securityHeaders } from "./security.js";
 import { canonicalBaseUrl, originPair } from "./lib/baseUrl.js";
-import { localBlobsDir } from "./local/paths.js";
+import type { Site } from "./lib/site.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSessionRoutes } from "./routes/sessions/index.js";
 import { registerHistoryRoutes } from "./routes/history.js";
@@ -21,17 +16,21 @@ import { registerAgentDocRoutes } from "./routes/agentDocs.js";
 import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
 import { registerHandoutRoutes } from "./routes/handouts.js";
+import { registerUnavailableRoutes } from "./routes/unavailable.js";
 import type { SocketState } from "./socket/index.js";
-import { APP_VERSION } from "./version.js";
+import { APP_VERSION, isTestSite } from "./version.js";
 import { PROTOCOL } from "../shared/protocol.js";
 
 export interface AppDeps {
-  supabase: SupabaseClient;
-  io: Server;
+  /** Null, with `io`, on a server that has no database, files or live
+   *  sessions yet (worker/): what needs them says so (routes/unavailable.ts). */
+  supabase: SupabaseClient | null;
+  io: Server | null;
   socketState?: SocketState;
+  site: Site;
 }
 
-export function createApp({ supabase, io, socketState }: AppDeps): express.Express {
+export function createApp({ supabase, io, socketState, site }: AppDeps): express.Express {
   const app = express();
 
   // Exactly one reverse-proxy hop (Traefik) sits in front in production, so
@@ -59,33 +58,21 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
           if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
           // Deny by omitting the CORS headers rather than by erroring: the
           // browser blocks the response either way, but an Error here would
-          // travel to the error handler as an unhandled 500 and be reported to
-          // Sentry. Any stray page on the internet can point a fetch at us, so
+          // travel to the error handler as an unhandled 500 in the log.
+          // Any stray page on the internet can point a fetch at us, so
           // that is unactionable noise, not a fault of ours.
           callback(null, false);
         };
 
-  // Helmet for sensible security headers. The CSP allows the Supabase
-  // API/storage and websocket connections (plugins get their own, below).
-  app.use(
-    helmet({
-      contentSecurityPolicy: { directives: buildCspDirectives() },
-      crossOriginEmbedderPolicy: false,
-      // YouTube (esp. the JS API / nocookie player, in the media plugin's
-      // frame) validates the embedding origin via the Referer header. Helmet's default `no-referrer` strips it,
-      // which triggers YouTube playback error 153. Send the origin cross-site.
-      referrerPolicy: { policy: "strict-origin-when-cross-origin" },
-    })
-  );
+  app.use(securityHeaders());
   app.use(cors({ origin: corsOrigin }));
 
-  // The plugin frame swaps the app's policy for its own permissive one (see
-  // PLUGIN_FRAME_CSP). Set after helmet so it replaces, not joins, the app
-  // policy — two policies would intersect and block the inline scripts.
-  app.use("/plugin-frame.html", (_req, res, next) => {
-    res.setHeader("Content-Security-Policy", PLUGIN_FRAME_CSP);
-    next();
-  });
+  if (isTestSite) {
+    app.use((_req, res, next) => {
+      res.setHeader("X-Robots-Tag", "noindex");
+      next();
+    });
+  }
 
   // There is deliberately no HTTP rate limiter here. Rate limiting belongs at
   // the edge: the app used to key one on `req.ip`, but with Cloudflare and then
@@ -142,21 +129,25 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
 
   // Live agent discovery docs (host-aware). Before static/SPA so they aren't
   // swallowed by index.html.
-  registerAgentDocRoutes(app);
+  registerAgentDocRoutes(app, site);
 
-  registerSessionRoutes(app, { supabase, io, socketState });
-  registerHandoutRoutes(app, supabase);
-  if (socketState) {
-    socketState.history.setBucket(supabase.storage.from("presentations") as unknown as HistoryBucket);
-    registerHistoryRoutes(app, { supabase, history: socketState.history });
+  if (supabase && io) {
+    registerSessionRoutes(app, { supabase, io, socketState });
+    registerHandoutRoutes(app, supabase);
+    if (socketState) {
+      socketState.history.setBucket(supabase.storage.from("presentations") as unknown as HistoryBucket);
+      registerHistoryRoutes(app, { supabase, history: socketState.history });
+    }
+    registerNewsletterRoutes(app, supabase);
+    registerCheckRoute(app);
+    registerMcpRoutes(app, supabase, { io, socketState, site });
+  } else {
+    registerUnavailableRoutes(app);
   }
-  registerNewsletterRoutes(app, supabase);
-  registerCheckRoute(app);
   // Local/dev only: lets share surfaces resolve this machine's LAN address
   // instead of asking the presenter to type it (see lib/lanAddress.ts).
   registerLanAddressRoute(app, { enabled: devOrLocal });
   registerPluginRoutes(app);
-  registerMcpRoutes(app, supabase, { io, socketState });
 
   // Unknown API paths must 404 as JSON — falling through to the SPA catch-all
   // returns index.html with a 200, which masks client bugs as parse errors.
@@ -173,53 +164,12 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
 
   // --- Serve client in production ---
 
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const clientDist = path.join(__dirname, "../client/dist");
+  site.mount?.(app);
 
-  // JSON schemas for the sidecar format — served at /schema/*.json
-  // (A miss falls through to the SPA's catch-all, so don't let it.)
-  app.use("/schema", express.static(path.join(__dirname, "../schema"), { index: false, fallthrough: false }));
-
-  // Local mode's blob store (server/local/blobStore.ts) writes PDFs here and
-  // hands back relative /files/... URLs. In Supabase mode this directory
-  // never exists, so requests just fall through to the catch-all below.
-  app.use("/files", express.static(localBlobsDir(), { index: false }));
-
-  // index: false so "/" falls through to the catch-all below and gets its
-  // canonical/og:url tags like every other route.
-  // Built-in plugins (client/plugins/build.ts): their chunks are named by
-  // content hash, so viewers and the edge may keep them for good; the index
-  // and manifest are what changes, so those are always revalidated.
-  // no-transform keeps the edge from rewriting them: Cloudflare's JavaScript
-  // Detections injects a per-request script into HTML, so a plugin's index
-  // would hash differently on every load and viewers would reject the
-  // presenter's copy as "changed since".
-  const pluginDir = path.join(clientDist, "plugins") + path.sep;
-  const assetsDir = path.join(clientDist, "assets") + path.sep;
-  app.use(
-    express.static(clientDist, {
-      index: false,
-      setHeaders: (res, filePath) => {
-        // The plugin API's types (/sdk/v1/presio.d.ts), which mime lookup
-        // would call MPEG video.
-        if (filePath.endsWith(".d.ts")) res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        // Vite's build output: every file under assets/ is named by content
-        // hash, so a deploy never changes one in place. Left at express's
-        // max-age=0, Cloudflare caps it at its 4h browser TTL instead.
-        if (filePath.startsWith(assetsDir)) {
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-          return;
-        }
-        if (!filePath.startsWith(pluginDir)) return;
-        res.setHeader(
-          "Cache-Control",
-          /-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(filePath)
-            ? "public, max-age=31536000, immutable, no-transform"
-            : "no-cache, no-transform"
-        );
-      },
-    })
-  );
+  // A schema that doesn't exist, rather than the SPA's index.html.
+  app.use("/schema", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
 
   // A missing build asset is a stale client asking for an old hash. index.html
   // with a 200 would make the browser fail it as a module parse error instead
@@ -236,13 +186,7 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
 
   // Serve the SPA shell with a per-request canonical URL and og:url so every
   // route carries correct metadata without the client rendering it.
-  let indexHtml: string | undefined;
-  app.get("*path", (req, res, next) => {
-    try {
-      indexHtml ??= fs.readFileSync(path.join(clientDist, "index.html"), "utf8");
-    } catch (err) {
-      return next(err);
-    }
+  app.get("*path", async (req, res) => {
     // A markdown path reaching the SPA catch-all means the mirror doesn't
     // exist; the HTML shell with a 200 would read as a broken mirror.
     if (req.path.endsWith(".md")) {
@@ -265,13 +209,13 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
     if (origins.onViewer || req.path.startsWith("/h/")) res.setHeader("X-Robots-Tag", "noindex");
     const mirror = MD_MIRRORS[req.path];
     if (mirror) tags += `\n  <link rel="alternate" type="text/markdown" href="${base}${mirror}" />`;
+    // Read by client/src/lib/siteMode.ts.
+    if (isTestSite) tags += `\n  <meta name="presio-test-site" content="true" />`;
+    if (!supabase) tags += `\n  <meta name="presio-sharing" content="off" />`;
+    const indexHtml = await site.indexHtml();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(indexHtml.replace("</head>", `${tags}\n</head>`));
   });
-
-  // Report unhandled route errors to Sentry. No-op when Sentry isn't
-  // initialized (no DSN), and must come after all routes.
-  Sentry.setupExpressErrorHandler(app);
 
   // Anything a route throws (Express 5 forwards async rejections here) ends as
   // JSON, never Express's default HTML page: every caller of these paths is a

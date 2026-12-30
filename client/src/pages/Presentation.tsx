@@ -13,6 +13,7 @@ import { useSessionTransport, SESSION_ENDED, type DeckUpdate } from "@/hooks/use
 import { useDeckRecovery } from "@/hooks/useDeckRecovery";
 import { useSessionSuccessor } from "@/hooks/useSessionSuccessor";
 import { useCodeSuggestion } from "@/hooks/useCodeSuggestion";
+import { sharingAvailable } from "@/lib/siteMode";
 import { DeckLoadTimer } from "@/lib/deckLoadMetrics";
 import { endSession } from "@/lib/utils";
 import { idbGet, idbPut, idbDelete } from "@/lib/localStore";
@@ -1018,9 +1019,9 @@ export default function Presentation() {
   }, []);
 
   // A viewer whose session is gone waits for the presenter's next one.
-  const sessionEnded = useSessionSuccessor(id, !!error && local !== true && requestedRole === "viewer");
+  const sessionEnded = useSessionSuccessor(id, sharingAvailable && !!error && local !== true && requestedRole === "viewer");
   // A code that never existed was most likely mistyped.
-  const suggestedCode = useCodeSuggestion(id, error === SESSION_NOT_FOUND && !sessionEnded && requestedRole === "viewer");
+  const suggestedCode = useCodeSuggestion(id, sharingAvailable && error === SESSION_NOT_FOUND && !sessionEnded && requestedRole === "viewer");
 
   if (loading || (!error && !deck)) {
     return (
@@ -1047,6 +1048,8 @@ export default function Presentation() {
                   ? "Keep this page open: if the presenter starts a new session, you'll be taken there automatically."
                   : error === DOWNLOAD_FAILED
                     ? "The connection dropped while the slides were loading. Large decks on a busy network can take a few tries."
+                    : !sharingAvailable
+                    ? "This version of Presio can't open shared presentations yet."
                     : "The presentation may have expired or been ended by the presenter."}
               </p>
             </div>

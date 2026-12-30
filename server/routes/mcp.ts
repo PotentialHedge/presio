@@ -10,6 +10,7 @@ import { trackServer } from "../lib/analytics.js";
 import { buildCheckReport } from "./check.js";
 import { agentDoc } from "./agentDocs.js";
 import { resolveOptionalUserId } from "../auth.js";
+import type { Site } from "../lib/site.js";
 import type { SocketState } from "../socket/index.js";
 
 /** Live-broadcast deps, so an MCP deck replacement reaches viewers exactly as
@@ -19,6 +20,7 @@ import type { SocketState } from "../socket/index.js";
 export interface McpDeps {
   io?: Server;
   socketState?: SocketState;
+  site: Site;
 }
 
 function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.Request, deps: McpDeps) {
@@ -145,13 +147,13 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {},
     },
-    async () => ({ content: [{ type: "text" as const, text: agentDoc("plugins.md", origin) }] })
+    async () => ({ content: [{ type: "text" as const, text: agentDoc(deps.site, "plugins.md", origin) }] })
   );
 
   return server;
 }
 
-export function registerMcpRoutes(app: express.Express, supabase: SupabaseClient, deps: McpDeps = {}) {
+export function registerMcpRoutes(app: express.Express, supabase: SupabaseClient, deps: McpDeps) {
   app.get("/.well-known/mcp.json", (req, res) => {
     // Discovery metadata describes the server itself, so it names one origin
     // regardless of which domain the scanner happened to ask.

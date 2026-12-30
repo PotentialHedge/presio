@@ -10,6 +10,7 @@ import { fileURLToPath } from "url";
 import { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
 import { FakeSupabase } from "./test/fakeSupabase.js";
 import { PORT, SESSION_ID, CONTROLLER_TOKEN, TOTAL_SLIDES } from "../e2e/constants.js";
@@ -59,15 +60,16 @@ const fake = new FakeSupabase([sessionRow(SESSION_ID)]);
 
 const io = new Server();
 const socketState = createSocketState();
-const inner = createApp({ supabase: fake as unknown as SupabaseClient, io, socketState });
+const inner = createApp({ supabase: fake as unknown as SupabaseClient, io, socketState, site: nodeSite });
 
 // Wrap createApp so the example PDF route is matched before its catch-all.
+// Given a root, sendFile doesn't mind a checkout under a dot-directory.
 const app = express();
 app.get("/test.pdf", (_req, res) => {
-  res.sendFile(deckPath);
+  res.sendFile(path.basename(deckPath), { root: path.dirname(deckPath) });
 });
 app.get("/links.pdf", (_req, res) => {
-  res.sendFile(linkDeckPath);
+  res.sendFile(path.basename(linkDeckPath), { root: path.dirname(linkDeckPath) });
 });
 
 // Test-only: mint an isolated session.

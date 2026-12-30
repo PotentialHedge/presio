@@ -262,7 +262,7 @@ jobs:
             const n = Number(process.env.PR);
             const body =
               `**Preview ready:** https://staging-pr-${n}.presio.xyz\n\n` +
-              `Isolated local-mode deployment (SQLite, no shared state — login/sync flows live on staging). ` +
+              `Isolated local-mode deployment (SQLite, no shared state — no accounts). ` +
               `Redeploys on every push while the \`preview\` label is on this PR. ` +
               `Comment \`/preview stop\` (or remove the label) to tear it down; ` +
               `closing the PR also tears it down.`;

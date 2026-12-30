@@ -27,3 +27,12 @@ deploy/volumes/snippets/
 /proxy/certs/*.key
 /proxy/certs/*.csr
 /proxy/certs/*.pem
+
+# The Worker's uploaded files (worker/scripts/assets.ts) and Wrangler's scratch
+/worker/dist/
+/worker/.wrangler/
+
+# OpenTofu: providers, and plans saved to a file
+/infra/.terraform/
+/infra/*.tfplan
+*.tfstate*

@@ -51,6 +51,21 @@ export function buildCspDirectives() {
   };
 }
 
+/** The app-wide security headers. */
+export function securityHeaders() {
+  return helmet({
+    // The CSP allows the Supabase API/storage and websocket connections
+    // (plugins get their own, below).
+    contentSecurityPolicy: { directives: buildCspDirectives() },
+    crossOriginEmbedderPolicy: false,
+    // YouTube (esp. the JS API / nocookie player, in the media plugin's
+    // frame) validates the embedding origin via the Referer header. Helmet's
+    // default `no-referrer` strips it, which triggers YouTube playback error
+    // 153. Send the origin cross-site.
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  });
+}
+
 // The plugin frame's policy, in place of the app's. Plugins are trusted code
 // the presenter chose to install (as with VS Code extensions): the frame gives
 // them a stable API and keeps a crashing plugin from taking the page down, not

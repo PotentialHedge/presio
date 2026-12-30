@@ -1,6 +1,6 @@
 # PR preview deployment — one fully isolated container per pull request,
-# driven by .github/workflows/preview.yml. Unlike docker-compose.staging.yml
-# there is no shared state: PRESIO_MODE=local swaps Supabase for the bundled
+# driven by .github/workflows/preview.yml. There
+# is no shared state: PRESIO_MODE=local swaps Supabase for the bundled
 # SQLite + filesystem backend under a per-project volume, so no .env and no
 # Supabase stack is involved. Trade-off: no login/sync flows — test those on
 # the staging slot.

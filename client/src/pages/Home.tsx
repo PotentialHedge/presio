@@ -28,6 +28,7 @@ import { track } from "@/lib/analytics";
 import { matchReupload } from "@/lib/reupload";
 import { loadExternalPdfMeta, createExternalSession } from "@/lib/externalSession";
 import type { RecentDeck } from "@/lib/recentDecks";
+import { sharingAvailable, testSite } from "@/lib/siteMode";
 import { supabase } from "@/lib/supabaseClient";
 import { controllerHeaders } from "@/lib/sessionAuth";
 import { useAuth } from "@/hooks/useAuth";
@@ -467,6 +468,12 @@ export default function Home() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      {testSite && (
+        <p className="border-b bg-muted px-4 py-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-center text-xs text-muted-foreground" data-testid="test-site">
+          This is a test version of Presio, and anything you keep here may be wiped. The real one is at{" "}
+          <a href="https://presio.ch" className="underline underline-offset-4 hover:text-foreground">presio.ch</a>.
+        </p>
+      )}
       {/* env(safe-area-inset-top) is 0 in browser tabs; in the installed app
           it drops the nav below the status bar. */}
       <nav
@@ -609,6 +616,7 @@ export default function Home() {
                 </label>
               )}
 
+              {sharingAvailable && (
               <form onSubmit={submitUrl} className="mt-3.5 flex gap-2">
                 <input
                   type="url"
@@ -624,9 +632,12 @@ export default function Home() {
                   </Button>
                 )}
               </form>
+              )}
 
               {error && <p className="mt-3 text-center text-sm text-destructive">{error}</p>}
 
+              {sharingAvailable && (
+              <>
               <div className="relative my-4">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
@@ -637,6 +648,8 @@ export default function Home() {
               </div>
 
               <JoinCodeInput />
+              </>
+              )}
 
               <RecentDeckList
                 recents={recents}

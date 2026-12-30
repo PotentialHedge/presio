@@ -6,6 +6,7 @@ import request from "supertest";
 import type { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { FakeSupabase, type SessionRow } from "./test/fakeSupabase.js";
 
 // A no-op io stand-in: the DELETE route only calls io.in(id).fetchSockets(),
@@ -20,7 +21,7 @@ const fakeIo = {
 } as unknown as Server;
 
 function appWith(fake: FakeSupabase) {
-  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo });
+  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo, site: nodeSite });
 }
 
 const future = () => new Date(Date.now() + 86_400_000).toISOString();

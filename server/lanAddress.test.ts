@@ -5,6 +5,7 @@ import type os from "node:os";
 import type { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { FakeSupabase } from "./test/fakeSupabase.js";
 import { registerLanAddressRoute } from "./routes/lanAddress.js";
 import {
@@ -120,6 +121,7 @@ describe("GET /api/lan-address", () => {
     const app = createApp({
       supabase: new FakeSupabase([]) as unknown as SupabaseClient,
       io: fakeIo,
+      site: nodeSite,
     });
     const res = await request(app).get("/api/lan-address");
     expect(res.status).toBe(404);

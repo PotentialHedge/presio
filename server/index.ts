@@ -1,14 +1,17 @@
-import "./instrument.js"; // must come first — initializes Sentry before other imports
-import "dotenv/config";
+import "dotenv/config"; // must come first: other modules read process.env as they load
 import http from "http";
 import { Server } from "socket.io";
 import { supabase } from "./supabase.js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { getAllowedOrigins } from "./security.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
 import { endSessions } from "./lib/sessionLifecycle.js";
 import { sweepExpiredHandouts } from "./routes/handouts.js";
+
+// Node would otherwise exit, ending every live session over one failed promise.
+process.on("unhandledRejection", (err) => console.error("Unhandled rejection:", err));
 
 const allowedOrigins = getAllowedOrigins();
 // See app.ts's corsOrigin: development and local/LAN use have no fixed origin
@@ -19,7 +22,7 @@ const io = new Server({
 });
 
 const socketState = createSocketState();
-const app = createApp({ supabase, io, socketState });
+const app = createApp({ supabase, io, socketState, site: nodeSite });
 const server = http.createServer(app);
 io.attach(server);
 
