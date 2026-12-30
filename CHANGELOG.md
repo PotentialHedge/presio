@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.2.0](https://github.com/PotentialHedge/presio/compare/v3.1.0...v3.2.0) (2026-12-30)
+
+
+### Features
+
+* ask for a reload after breaking updates, and recover decks that stop loading ([#192](https://github.com/PotentialHedge/presio/issues/192)) ([d641bfb](https://github.com/PotentialHedge/presio/commit/d641bfb1cfd921f405ab9f1a7b99c5f394392600))
+* pull request previews on Cloudflare, and a mail domain for accounts ([#199](https://github.com/PotentialHedge/presio/issues/199)) ([324bc97](https://github.com/PotentialHedge/presio/commit/324bc97922257e7554beb8c7393bb5524a2f5262))
+* run Presio on Cloudflare Workers, and move staging there ([#193](https://github.com/PotentialHedge/presio/issues/193)) ([0c2f44b](https://github.com/PotentialHedge/presio/commit/0c2f44b23b1fe3b191a7f013451dfc1a5f9c1df9))
+* uploads, checks and MCP on Cloudflare, with D1 and R2 ([#198](https://github.com/PotentialHedge/presio/issues/198)) ([37e2902](https://github.com/PotentialHedge/presio/commit/37e2902893247330dd8a37d4c437a8e52f64dabb))
+
+
+### Bug Fixes
+
+* keep deck names out of analytics, and fullscreen off where it can't work ([#188](https://github.com/PotentialHedge/presio/issues/188)) ([e16909f](https://github.com/PotentialHedge/presio/commit/e16909fe70e8faa9134610927fc7ee62bafda0f5))
+
 ## [3.1.0](https://github.com/PotentialHedge/presio/compare/v3.0.0...v3.1.0) (2026-12-15)
 
 
