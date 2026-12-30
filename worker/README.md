@@ -13,6 +13,8 @@ staging.presio.xyz and staging.presio.ch show too.
 | `src/files.ts` | Decks and handouts from R2 at `/files/`, with byte ranges, and the page's uploads streamed into it |
 | `src/accounts.ts` | `server/accounts/` with D1, Cloudflare's mail and these secrets |
 | `src/storage.ts` | D1 and R2, behind the client local mode uses for SQLite and files |
+| `src/limits.ts` | How often one visitor may try codes, guess or upload |
+| `src/backup.ts` | The nightly copy of accounts |
 | `src/turn.ts` | One upload parsed at a time; the next gets `503` with `Retry-After` |
 | `src/site.ts` | `index.html` and the agent docs, which Node reads from disk |
 | `scripts/assets.ts` | Builds the client into `dist/`, the files uploaded with the Worker |
@@ -54,6 +56,25 @@ Set once with `npx wrangler secret put <name>`; deploys keep them.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | "Continue with GitHub". The OAuth app needs the callback `https://<host>/api/auth/callback/github`. |
 
 Previews have none, so no accounts.
+
+## Backups
+
+D1 can go back to any minute of the last 30 days:
+
+```bash
+npx wrangler d1 time-travel restore presio --timestamp=2026-12-30T12:00:00Z
+```
+
+Should the database itself be gone, accounts and newsletter sign-ups are copied to
+the bucket `presio-backups` every night, as SQL that adds what is missing:
+
+```bash
+npx wrangler r2 object get presio-backups/2026-12-30.sql --remote --jurisdiction eu --file backup.sql
+npx wrangler d1 migrations apply presio --remote
+npx wrangler d1 execute presio --remote --file backup.sql && rm backup.sql
+```
+
+The file holds addresses and password hashes: don't leave it lying around.
 
 ## Previews
 

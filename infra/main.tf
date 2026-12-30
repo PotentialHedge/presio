@@ -37,6 +37,43 @@ resource "cloudflare_r2_bucket" "files" {
   lifecycle { prevent_destroy = true }
 }
 
+# The daily copies of accounts (worker/src/backup.ts).
+resource "cloudflare_r2_bucket" "backups" {
+  account_id   = var.account_id
+  name         = "${var.worker_name}-backups"
+  jurisdiction = "eu"
+
+  lifecycle { prevent_destroy = true }
+}
+
+# Nothing can delete or change a copy for a month, the Worker included.
+resource "cloudflare_r2_bucket_lock" "backups" {
+  account_id   = var.account_id
+  bucket_name  = cloudflare_r2_bucket.backups.name
+  jurisdiction = "eu"
+  rules = [{
+    id        = "Keep for a month"
+    enabled   = true
+    prefix    = ""
+    condition = { type = "Age", max_age_seconds = 30 * 24 * 60 * 60 }
+  }]
+}
+
+# They hold people's addresses, so not for longer than useful either.
+resource "cloudflare_r2_bucket_lifecycle" "backups" {
+  account_id   = var.account_id
+  bucket_name  = cloudflare_r2_bucket.backups.name
+  jurisdiction = "eu"
+  rules = [{
+    id         = "Delete after three months"
+    enabled    = true
+    conditions = { prefix = "" }
+    delete_objects_transition = {
+      condition = { type = "Age", max_age = 90 * 24 * 60 * 60 }
+    }
+  }]
+}
+
 output "database_id" {
   value = cloudflare_d1_database.app.id
 }
