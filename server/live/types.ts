@@ -4,7 +4,8 @@
 // (node.ts), a Durable Object on Workers (worker/src/room.ts).
 //
 // Messages are JSON text: { e: event, d: data, id?: number }. A message with an id
-// is answered with { r: id, d: reply }. "ping" is answered with "pong", by the host.
+// is answered with { r: id, d: reply }. The room may send several as an array.
+// "ping" is answered with "pong", by the host.
 
 import type { Db } from "../local/sqlClient.js";
 import type { SlideZoom } from "../validation.js";

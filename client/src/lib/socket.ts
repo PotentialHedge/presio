@@ -1,8 +1,14 @@
 // The live connection to a shared session (server/live/): a WebSocket at
 // /api/live/<code> carrying JSON, { e: event, d: data, id? }, with { r: id, d } in
-// answer to a message that has an id.
+// answer to a message that has an id. The server may send several as an array.
 
 type Listener = (data: never) => void;
+
+interface Message {
+  e?: string;
+  d?: unknown;
+  r?: number;
+}
 
 /** Asked this often whether the other end is still there: a connection that broke
  *  without closing (a phone changing networks) otherwise looks fine. */
@@ -117,17 +123,21 @@ class LiveSocket {
       clearTimeout(this.pong);
       this.pong = undefined;
       if (typeof data !== "string" || data === "pong") return;
-      const message = JSON.parse(data) as { e?: string; d?: unknown; r?: number };
-      if (message.r !== undefined) {
-        this.answers.get(message.r)?.(message.d);
-        this.answers.delete(message.r);
-      } else if (message.e) this.fire(message.e, message.d);
+      const parsed = JSON.parse(data) as Message | Message[];
+      for (const message of Array.isArray(parsed) ? parsed : [parsed]) this.receive(message);
     };
     ws.onclose = ({ code }) => {
       if (ws !== this.ws) return;
       if (FINAL_CODES.includes(code)) this.session = null;
       this.lost();
     };
+  }
+
+  private receive({ r, e, d }: Message): void {
+    if (r !== undefined) {
+      this.answers.get(r)?.(d);
+      this.answers.delete(r);
+    } else if (e) this.fire(e, d);
   }
 
   private ping(): void {

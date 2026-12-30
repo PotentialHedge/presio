@@ -159,7 +159,7 @@ export function pluginEvents(room: Room): PluginRoom {
             return;
           }
           if (event.retain) keep({ plugin, type, payload, retain: event.retain, size: jsonSize(payload) });
-          room.broadcast("plugin_event", message, { volatile, except: conn });
+          room.broadcast("plugin_event", message, { volatile, except: conn, gather: true });
           return;
         }
 

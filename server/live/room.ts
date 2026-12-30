@@ -21,6 +21,12 @@ export type Events = Record<string, Handler>;
 const BACKED_UP_BYTES = 2 * 1024 * 1024;
 const TOO_FAR_BEHIND_BYTES = 8 * 1024 * 1024;
 
+// Sending to everyone costs a send each, and a stroke being drawn is 60 messages a
+// second. In a big room, what plugins send in this long goes out as one; 500
+// viewers fell seconds behind without it.
+const BIG_ROOM = 50;
+const GATHER_MS = 50;
+
 // What the audience may send, and how often anyone may ask to join: enough for a
 // human tapping buttons and for a network that comes and goes, not for flooding the
 // presenter. The controller isn't limited: it proved its token, and scrubbing
@@ -29,6 +35,12 @@ const LIMITS = {
   join: { burst: 20, perSecond: 1 },
   audience: { burst: 20, perSecond: 5 },
 };
+
+interface Outgoing {
+  text: string;
+  volatile?: boolean;
+  except?: Conn;
+}
 
 interface Deck {
   controllerToken: string;
@@ -76,11 +88,35 @@ export class Room {
     this.deliver(conn, JSON.stringify({ e: event, d: data }), options);
   }
 
-  /** To everyone who has joined, but `except`. */
-  broadcast(event: string, data?: unknown, options?: { volatile?: boolean; except?: Conn }): void {
-    const text = JSON.stringify({ e: event, d: data });
+  /** To everyone who has joined, but `except`. With `gather`, a big room may get it
+   *  a moment later, together with others; the order stays. */
+  broadcast(event: string, data?: unknown, options: { volatile?: boolean; except?: Conn; gather?: boolean } = {}): void {
+    this.outgoing.push({ text: JSON.stringify({ e: event, d: data }), volatile: options.volatile, except: options.except });
+    if (!options.gather || this.host.conns().size <= BIG_ROOM) this.flush();
+    else this.flushing ??= setTimeout(() => this.flush(), GATHER_MS);
+  }
+
+  private outgoing: Outgoing[] = [];
+  private flushing: ReturnType<typeof setTimeout> | undefined;
+
+  private flush(): void {
+    clearTimeout(this.flushing);
+    this.flushing = undefined;
+    const messages = this.outgoing;
+    if (!messages.length) return;
+    this.outgoing = [];
+    const pack = (list: Outgoing[]) => (list.length === 1 ? list[0].text : `[${list.map((m) => m.text).join()}]`);
+    const all = pack(messages);
+    const lasting = messages.filter((m) => !m.volatile);
+    const excepted = new Set(messages.map((m) => m.except));
     for (const conn of this.host.conns().values()) {
-      if (conn.data.role && conn !== options?.except) this.deliver(conn, text, options);
+      if (!conn.data.role) continue;
+      const behind = conn.buffered > BACKED_UP_BYTES;
+      if (!excepted.has(conn) && (!behind || lasting.length === messages.length)) this.deliver(conn, all);
+      else {
+        const list = (behind ? lasting : messages).filter((m) => m.except !== conn);
+        if (list.length) this.deliver(conn, pack(list));
+      }
     }
   }
 
@@ -143,7 +179,10 @@ export class Room {
     // Nothing but joining comes before joining.
     if (!handler || (!conn.data.role && e !== "join_session")) return;
     const reply = (data: unknown) => {
-      if (typeof id === "number") this.deliver(conn, JSON.stringify({ r: id, d: data }));
+      if (typeof id !== "number") return;
+      // What it just caused comes before the answer.
+      if (conn.data.role === "controller") this.flush();
+      this.deliver(conn, JSON.stringify({ r: id, d: data }));
     };
     try {
       await handler(conn, d, reply);
@@ -206,6 +245,7 @@ export class Room {
 
   /** Tells everyone, and forgets everything: the presentation is over. */
   async end(): Promise<void> {
+    this.flush();
     const text = JSON.stringify({ e: "session_ended" });
     for (const conn of [...this.host.conns().values()]) {
       conn.send(text);
@@ -252,6 +292,8 @@ export class Room {
           }
           this.plugins.setRunning(conn, []);
         }
+        // The state it gets below has these already.
+        this.flush();
         conn.data = { ...conn.data, role: controls ? "controller" : "viewer" };
         conn.save();
 
@@ -306,7 +348,7 @@ export class Room {
         if (!zoom) return;
         conn.data.zoom = zoom.scale > 1 ? zoom : undefined;
         conn.save();
-        this.broadcast("zoom_update", zoom, { except: conn });
+        this.broadcast("zoom_update", zoom, { except: conn, gather: true });
       }),
     };
   }
