@@ -6,7 +6,8 @@
 //
 // Only reads the old database, and writes nothing anywhere else: what it carries
 // includes password hashes. People keep their id, their password or GitHub login,
-// and whether they confirmed their address. Can be run again: what is there already
+// and whether they confirmed their address, unless the old server did that
+// for them (ENABLE_EMAIL_AUTOCONFIRM). Can be run again: what is there already
 // is left as it is.
 
 import "dotenv/config";
@@ -19,6 +20,8 @@ interface OldUser {
   email: string | null;
   password: string | null;
   confirmed: boolean;
+  /** Confirmed by the server on signing up, with no mail sent: nobody proved it. */
+  autoconfirmed: boolean;
   gone: "deleted" | "banned" | null;
   created_at: Date;
 }
@@ -66,9 +69,11 @@ await old.query("BEGIN READ ONLY");
 const { rows: users } = await old.query<OldUser>(`
   SELECT id, lower(email) AS email, nullif(encrypted_password, '') AS password,
          email_confirmed_at IS NOT NULL AS confirmed,
+         confirmation_sent_at IS NULL AND email_confirmed_at - created_at < interval '2 seconds'
+           AND NOT EXISTS (SELECT 1 FROM auth.identities i WHERE i.user_id = u.id AND i.provider <> 'email') AS autoconfirmed,
          CASE WHEN deleted_at IS NOT NULL THEN 'deleted' WHEN banned_until > now() THEN 'banned' END AS gone,
          created_at
-  FROM auth.users ORDER BY created_at`);
+  FROM auth.users u ORDER BY created_at`);
 const { rows: identities } = await old.query<OldIdentity>(
   "SELECT user_id, provider, provider_id, created_at FROM auth.identities WHERE provider <> 'email'"
 );
@@ -99,7 +104,7 @@ for (const user of users) {
   }
   const added = await target.run(
     `INSERT INTO auth_users (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, '', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    [user.id, user.email, user.confirmed ? 1 : 0, user.created_at.toISOString(), now]
+    [user.id, user.email, user.confirmed && !user.autoconfirmed ? 1 : 0, user.created_at.toISOString(), now]
   );
   // Whoever is here already may have changed how they log in since. Without any
   // way to, it is a run that stopped halfway: carry on with it.
@@ -109,6 +114,7 @@ for (const user of users) {
     continue;
   }
   counts.users++;
+  if (user.autoconfirmed) problems.push(`${user.id}: must confirm its address, which nobody ever proved`);
   let ways = 0;
   if (user.password?.startsWith("$2")) {
     await addLogin(`password-${user.id}`, "credential", user.id, user.id, user.password, user.created_at);
