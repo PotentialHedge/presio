@@ -23,6 +23,12 @@ variable "hosts" {
   type        = map(string)
 }
 
+variable "routed_hosts" {
+  description = "Like hosts, for names whose DNS record is kept elsewhere. Only the route is made."
+  type        = map(string)
+  default     = {}
+}
+
 variable "mail_domain" {
   description = "The domain account emails are sent from: a zone in the account."
   type        = string

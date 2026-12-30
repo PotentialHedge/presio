@@ -79,7 +79,7 @@ output "database_id" {
 }
 
 data "cloudflare_zone" "host" {
-  for_each = toset(concat(values(var.hosts), [var.mail_domain]))
+  for_each = toset(concat(values(var.hosts), values(var.routed_hosts), [var.mail_domain]))
   filter = {
     name    = each.value
     account = { id = var.account_id }
@@ -100,7 +100,7 @@ resource "cloudflare_dns_record" "host" {
 }
 
 resource "cloudflare_workers_route" "host" {
-  for_each = var.hosts
+  for_each = merge(var.hosts, var.routed_hosts)
   zone_id  = data.cloudflare_zone.host[each.value].zone_id
   pattern  = "${each.key}/*"
   script   = cloudflare_worker.app.name

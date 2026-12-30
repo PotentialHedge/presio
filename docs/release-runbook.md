@@ -36,5 +36,5 @@ builds and publishes the image. Releasing is that one merge.
 
 ## The Cloudflare version
 
-Every push to `main` that passes the tests is deployed to next.presio.xyz
+Every push to `main` that passes the tests is deployed to presio.ch and presio.xyz
 (`.github/workflows/deploy-worker.yml`). See `worker/README.md`.
