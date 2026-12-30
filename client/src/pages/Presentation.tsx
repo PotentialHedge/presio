@@ -9,7 +9,8 @@ import { useElementRef } from "@/hooks/useElementRef";
 import { lsGetString, lsSetString, lsRemove, deckWatchKey, slideKey } from "@/lib/storage";
 import { socket } from "@/lib/socket";
 import { useLatestRef } from "@/hooks/useLatestRef";
-import { useSessionTransport, SESSION_ENDED } from "@/hooks/useSessionTransport";
+import { useSessionTransport, SESSION_ENDED, type DeckUpdate } from "@/hooks/useSessionTransport";
+import { useDeckRecovery } from "@/hooks/useDeckRecovery";
 import { useSessionSuccessor } from "@/hooks/useSessionSuccessor";
 import { useCodeSuggestion } from "@/hooks/useCodeSuggestion";
 import { DeckLoadTimer } from "@/lib/deckLoadMetrics";
@@ -167,6 +168,19 @@ export default function Presentation() {
   // Mirror of pdfUrl for callbacks that must not re-subscribe the socket
   // effect when it changes (a deck replace rewrites it on local sessions).
   const pdfUrlRef = useLatestRef(pdfUrl);
+  // Addresses this session's deck has moved on from. An address is never used
+  // for a second version, so one that comes up again is old news: the answer to
+  // a join can be read before a replacement and arrive after its announcement.
+  const pastUrlsRef = useRef(new Set<string>());
+  const setDeckUrl = useCallback((next: string) => {
+    const prev = pdfUrlRef.current;
+    if (prev && prev !== next) pastUrlsRef.current.add(prev);
+    // Now, not after the render: the next message may be compared with it first.
+    pdfUrlRef.current = next;
+    setPdfUrl(next);
+  }, [pdfUrlRef]);
+  // A synced deck's update that arrived while the first version was loading.
+  const pendingDeckRef = useRef<DeckUpdate | null>(null);
 
   // Deck file watching (File System Access API, Chromium only). When the
   // IndexedDB record carries a handle to the deck's file on disk, the
@@ -300,12 +314,26 @@ export default function Presentation() {
   // document. Slide clamping needs no extra work here: the deck effect
   // adopts the new document's page count once it loads.
   const applyDeckUpdate = useCallback(
-    ({ filename, totalSlides }: { filename: string; totalSlides: number }): Promise<void> => {
-      const key = `${totalSlides}:${filename}`;
+    ({ filename, totalSlides, pdfUrl }: DeckUpdate): Promise<void> => {
+      if (local === false && !pdfUrlRef.current) {
+        // Still loading the version before this one; applied once that's in.
+        pendingDeckRef.current = { filename, totalSlides, pdfUrl };
+        return Promise.resolve();
+      }
+      // The version's own address, where the server gives it one. A deck at
+      // someone else's URL keeps its address across versions.
+      const nextUrl = !local && !externalPdfRef.current ? pdfUrl : undefined;
+      if (nextUrl) {
+        if (pastUrlsRef.current.has(nextUrl)) return Promise.resolve();
+        if (filename) setFilename(filename);
+        // Already showing it: the reply to this window's own replace came first.
+        if (nextUrl === pdfUrlRef.current) return Promise.resolve();
+      }
+      const key = nextUrl ?? `${totalSlides}:${filename}`;
       const inFlight = deckSwapRef.current;
       if (inFlight?.key === key) return inFlight.done;
 
-      setFilename(filename);
+      if (filename) setFilename(filename);
       plugins.host.forgetDeckRetained();
       // Whatever was saved into the deck here lived in the outgoing PDF's bytes.
       setDeckEdited(false);
@@ -337,10 +365,18 @@ export default function Presentation() {
               return;
             }
             destroyPdf(prefetched);
-            const doc = await loadLatestPdf(pdfUrlRef.current, {
-              external: externalPdfRef.current,
-              version: Date.now(),
-            });
+            const doc = nextUrl
+              ? await loadPdf(nextUrl)
+              : await loadLatestPdf(pdfUrlRef.current, {
+                  external: externalPdfRef.current,
+                  version: Date.now(),
+                });
+            // Replaced again while this one was loading.
+            if (deckSwapRef.current?.key !== key) {
+              destroyPdf(doc);
+              return;
+            }
+            if (nextUrl) setDeckUrl(nextUrl);
             setPdf(doc);
           }
         } catch {
@@ -354,8 +390,59 @@ export default function Presentation() {
       });
       return done;
     },
-    [local, id, externalPdfRef, pdfUrlRef, plugins.host]
+    [local, id, externalPdfRef, pdfUrlRef, plugins.host, setDeckUrl]
   );
+  useEffect(() => {
+    const pending = pendingDeckRef.current;
+    if (!pdf || !pdfUrlRef.current || !pending) return;
+    pendingDeckRef.current = null;
+    void applyDeckUpdate(pending);
+  }, [pdf, pdfUrlRef, applyDeckUpdate]);
+
+  // What a join says about the deck. Usually where it already is; a version
+  // this window missed the announcement of is swapped in.
+  const followDeck = useCallback(
+    (deck: DeckUpdate & { pdfUrl: string }) => {
+      if (deck.pdfUrl !== pdfUrlRef.current) void applyDeckUpdate(deck);
+    },
+    [applyDeckUpdate, pdfUrlRef]
+  );
+
+  // The deck's slides are the same, at a new address: keep what's on screen,
+  // and load from there next time. A deck still being swapped in is left to
+  // finish; if its address is gone by then, useDeckRecovery finds the new one.
+  const moveDeck = useCallback(
+    (url: string) => {
+      if (local !== false || externalPdfRef.current || !pdfUrlRef.current || deckSwapRef.current) return;
+      if (!pastUrlsRef.current.has(url)) setDeckUrl(url);
+    },
+    [local, externalPdfRef, pdfUrlRef, setDeckUrl]
+  );
+
+  // Part of a synced deck couldn't be loaded: ask where it is now, and open it
+  // there, or again where it was.
+  useDeckRecovery(local === false ? pdf : null, async (isCurrent) => {
+    const res = await fetch(`/api/sessions/${id}`);
+    if (res.status === 404) return; // Ended: the session's own notice covers it.
+    if (!res.ok) throw new Error(`Couldn't look up the deck (${res.status})`);
+    const session = await res.json();
+    if (!isCurrent() || !session.pdfUrl) return;
+    if (!session.external && session.pdfUrl !== pdfUrlRef.current) {
+      const update = { filename: session.filename, totalSlides: session.total_slides, pdfUrl: session.pdfUrl };
+      await applyDeckUpdate(update);
+      if (isCurrent() && pdfUrlRef.current !== session.pdfUrl) throw new Error("The deck didn't load");
+      return;
+    }
+    const doc = await loadPdf(session.pdfUrl);
+    if (!isCurrent()) {
+      destroyPdf(doc);
+      return;
+    }
+    // The same deck, so plugins keep what they hang off it.
+    plugins.host.expectDeckEdit();
+    clearCache();
+    setPdf(doc);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -363,6 +450,10 @@ export default function Presentation() {
     // Either way this ends in pdf.js: fetch it and start its worker alongside
     // the record/session lookup rather than after it.
     preloadPdf();
+    // Nothing is open yet: until it is, updates wait (see applyDeckUpdate).
+    pdfUrlRef.current = "";
+    pastUrlsRef.current.clear();
+    pendingDeckRef.current = null;
     const timer = new DeckLoadTimer();
     if (settledRoleRef.current) timer.settle(settledRoleRef.current);
     loadTimerRef.current = { timer, pdf: null };
@@ -448,6 +539,7 @@ export default function Presentation() {
         void doc.getDownloadInfo().then(({ length }) => timer.describe("server", doc.numPages, length), () => {});
         loadTimerRef.current = { timer, pdf: doc };
         // Store the canonical URL: later reloads append their own version.
+        pdfUrlRef.current = session.pdfUrl;
         setPdfUrl(session.pdfUrl);
         setPdf(doc);
         setFilename(session.filename);
@@ -482,7 +574,7 @@ export default function Presentation() {
     // replacedAt belongs here: replacing the same deck again from Home routes
     // back to this already-mounted page with a new timestamp, and that has to
     // reload the document rather than leave the previous one on screen.
-  }, [id, replacedAt, settledRoleRef]);
+  }, [id, replacedAt, settledRoleRef, pdfUrlRef]);
 
   // The loaded document decides the page count: URL-backed decks re-fetch
   // their PDF on every load, so a republished file can change the page count
@@ -531,6 +623,8 @@ export default function Presentation() {
     setError,
     applyRole,
     applyDeckUpdate,
+    followDeck,
+    moveDeck,
     navigate,
     setSearchParams,
   });
@@ -785,10 +879,10 @@ export default function Presentation() {
           headers: authHeaders,
           body: form,
         });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || "Failed to save the deck");
-        }
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Failed to save the deck");
+        // Where the saved version is, when that's a new address.
+        if (typeof body.pdfUrl === "string" && body.pdfUrl) moveDeck(body.pdfUrl);
       }
 
       // These edits live in this PDF's bytes, so a recompiled file would drop
@@ -805,7 +899,7 @@ export default function Presentation() {
         setPdfUrl(url);
       }
     },
-    [pdf, local, id, filename, pdfWriteAuth, plugins.host]
+    [pdf, local, id, filename, pdfWriteAuth, plugins.host, moveDeck]
   );
   useEffect(() => {
     plugins.host.setDeckWriter(role === "controller" ? saveDeck : null);
@@ -861,6 +955,7 @@ export default function Presentation() {
           // replace produces the identical key and coalesces with it.
           filename: typeof body.filename === "string" && body.filename ? body.filename : filename,
           totalSlides: typeof body.totalSlides === "number" ? body.totalSlides : totalSlides,
+          pdfUrl: typeof body.pdfUrl === "string" && body.pdfUrl ? body.pdfUrl : undefined,
         });
       }
 

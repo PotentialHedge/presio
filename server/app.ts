@@ -23,6 +23,7 @@ import { registerPluginRoutes } from "./routes/plugins.js";
 import { registerHandoutRoutes } from "./routes/handouts.js";
 import type { SocketState } from "./socket/index.js";
 import { APP_VERSION } from "./version.js";
+import { PROTOCOL } from "../shared/protocol.js";
 
 export interface AppDeps {
   supabase: SupabaseClient;
@@ -134,8 +135,9 @@ export function createApp({ supabase, io, socketState }: AppDeps): express.Expre
   app.get("/healthz", (_req, res) => {
     // `version` is here rather than on its own route so that the one URL
     // people already curl when a self-hosted deployment misbehaves also
-    // answers "which build is this?".
-    res.json({ status: "ok", uptime: process.uptime(), version: APP_VERSION });
+    // answers "which build is this?". `protocol` tells open tabs whether they
+    // still fit this server (client/src/lib/protocol.ts).
+    res.json({ status: "ok", uptime: process.uptime(), version: APP_VERSION, protocol: PROTOCOL });
   });
 
   // Live agent discovery docs (host-aware). Before static/SPA so they aren't

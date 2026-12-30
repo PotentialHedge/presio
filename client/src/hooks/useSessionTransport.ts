@@ -9,9 +9,26 @@ import { socket } from "@/lib/socket";
 import { startClockSync } from "@/lib/clock";
 import { getSessionAuth } from "@/lib/utils";
 import { isAudienceZoom, NO_ZOOM, type AudienceZoom } from "@/lib/audienceZoom";
+import { checkProtocol } from "@/lib/protocol";
+import { trackSocketTransport } from "@/lib/socketTransport";
 
 /** The error a viewer shows once its synced session has been ended. */
 export const SESSION_ENDED = "This presentation has ended";
+
+/** A deck to show, as the server describes it. */
+export interface DeckUpdate {
+  totalSlides: number;
+  /** Absent when only the deck's address is known to have changed. */
+  filename?: string;
+  /**
+   * Where this version of the deck is. A server that sends it gives every
+   * version its own URL; one that doesn't overwrites the deck in place.
+   */
+  pdfUrl?: string;
+}
+
+/** The URL in a server message, when it has a usable one. */
+const urlIn = (pdfUrl: unknown): string | undefined => (typeof pdfUrl === "string" && pdfUrl ? pdfUrl : undefined);
 
 export interface SessionTransportOptions {
   id: string | undefined;
@@ -31,7 +48,11 @@ export interface SessionTransportOptions {
   onControlDenied: () => void;
   setError: (message: string) => void;
   applyRole: (role: string) => void;
-  applyDeckUpdate: (deck: { filename: string; totalSlides: number }) => Promise<void>;
+  applyDeckUpdate: (deck: DeckUpdate) => Promise<void>;
+  /** The deck's current address, on joining: load it if this window shows another version. */
+  followDeck: (deck: DeckUpdate & { pdfUrl: string }) => void;
+  /** The deck moved to another address without changing its slides (notes were saved). */
+  moveDeck: (pdfUrl: string) => void;
   navigate: NavigateFunction;
   setSearchParams: SetURLSearchParams;
 }
@@ -51,6 +72,8 @@ export function useSessionTransport({
   setError,
   applyRole,
   applyDeckUpdate,
+  followDeck,
+  moveDeck,
   navigate,
   setSearchParams,
 }: SessionTransportOptions) {
@@ -111,12 +134,15 @@ export function useSessionTransport({
     // this also reconciles anything that changed while we were away, and
     // re-registers the controller after a server restart wiped its in-memory map.
     const join = () => {
+      // A dropped connection is what a deploy looks like from here.
+      void checkProtocol();
       socket.emit("join_session", { sessionId: id, role: requestedRole, token: controllerToken });
     };
 
     socket.on("connect", join);
     socket.connect();
     startClockSync();
+    const stopTransportCount = trackSocketTransport(requestedRole);
     if (socket.connected) join();
 
     // Re-request authoritative state when a viewer's tab returns to the
@@ -150,7 +176,9 @@ export function useSessionTransport({
       }
     }, RECONNECT_EVERY_MS);
 
-    socket.on("session_state", ({ currentSlide, totalSlides, role: grantedRole, zoom }) => {
+    socket.on("session_state", ({ currentSlide, totalSlides, role: grantedRole, zoom, pdfUrl, filename }) => {
+      const url = urlIn(pdfUrl);
+      if (url) followDeck({ pdfUrl: url, totalSlides, filename: typeof filename === "string" ? filename : undefined });
       setCurrentSlide(currentSlide);
       setTotalSlides(totalSlides);
       setZoom(isAudienceZoom(zoom) ? zoom : NO_ZOOM);
@@ -190,8 +218,15 @@ export function useSessionTransport({
     // endpoint); reload the new document under the same session. The window
     // that performed the replace has usually applied it already, straight from
     // the reply to its own upload — this then coalesces into that swap.
-    socket.on("deck_updated", (payload: { filename: string; totalSlides: number }) => {
-      void applyDeckUpdate(payload);
+    socket.on("deck_updated", (payload: DeckUpdate) => {
+      void applyDeckUpdate({ ...payload, pdfUrl: urlIn(payload.pdfUrl) });
+    });
+
+    // Notes were saved into the deck: same slides, so nothing to reload, but
+    // it's at a new address and the old one goes away.
+    socket.on("deck_moved", ({ pdfUrl }: { pdfUrl?: unknown }) => {
+      const url = urlIn(pdfUrl);
+      if (url) moveDeck(url);
     });
 
     // Another window took controllership (same token, e.g. a second tab).
@@ -227,6 +262,7 @@ export function useSessionTransport({
       channelRef.current = null;
       document.removeEventListener("visibilitychange", reconcile);
       clearInterval(watchdog);
+      stopTransportCount();
       socket.off("connect", join);
       socket.off("session_state");
       socket.off("slide_update");
@@ -235,12 +271,13 @@ export function useSessionTransport({
       socket.off("blank_update");
       socket.off("zoom_update");
       socket.off("deck_updated");
+      socket.off("deck_moved");
       socket.off("controller_replaced");
       socket.off("error");
       socket.off("session_ended");
       socket.disconnect();
     };
-  }, [id, local, requestedRole, navigate, setSearchParams, applyRole, applyDeckUpdate, stateRef, setCurrentSlide, setTotalSlides, setBlanked, setViewerSlide, setZoom, onControlDenied, setError]);
+  }, [id, local, requestedRole, navigate, setSearchParams, applyRole, applyDeckUpdate, followDeck, moveDeck, stateRef, setCurrentSlide, setTotalSlides, setBlanked, setViewerSlide, setZoom, onControlDenied, setError]);
 
   return channelRef;
 }

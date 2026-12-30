@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/lib/theme";
 import { AuthProvider } from "@/lib/auth";
 import { PasswordRecoveryDialog } from "@/components/PasswordRecoveryDialog";
 import { PluginPrompts } from "@/components/plugins/TrustPrompt";
+import { ReloadPrompt } from "@/components/ReloadPrompt";
 import Home from "@/pages/Home";
 import { misplacedUrl, onViewerOrigin } from "@/lib/origins";
 import { startRecording } from "@/lib/analytics";
@@ -73,6 +74,7 @@ export default function App() {
             </Suspense>
           </OriginGuard>
           <SessionRecording />
+          <ReloadPrompt />
           <PasswordRecoveryDialog />
           {/* ?plugins= links, Settings' "Add plugin" and plugin updates all
               ask here, on whichever page the presenter is on. */}
