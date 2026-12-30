@@ -1,11 +1,11 @@
 import type express from "express";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import { isValidEmail } from "../validation.js";
 
 // Email list signups from the in-app prompt. Insert-only from the client's
 // perspective; duplicates are treated as success so the endpoint is idempotent
 // and doesn't leak whether an address was already subscribed.
-export function registerNewsletterRoutes(app: express.Express, supabase: SupabaseClient) {
+export function registerNewsletterRoutes(app: express.Express, db: Db) {
   app.post("/api/newsletter", async (req, res) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     if (!isValidEmail(email)) {
@@ -13,7 +13,7 @@ export function registerNewsletterRoutes(app: express.Express, supabase: Supabas
       return;
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from("newsletter_signups")
       .upsert({ email }, { onConflict: "email", ignoreDuplicates: true });
 

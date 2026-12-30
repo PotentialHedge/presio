@@ -71,17 +71,11 @@ function rememberToken(id: string, controllerToken?: string, passphrase?: string
 }
 
 // Create a new shareable session backed by an externally-hosted PDF. Returns the
-// new session id. Sends the access token when provided so a logged-in creator
-// owns the session, but login is not required.
-export async function createExternalSession(
-  meta: ExternalPdfMeta,
-  accessToken?: string
-): Promise<string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+// new session id. Whoever is signed in owns the session, but nobody has to be.
+export async function createExternalSession(meta: ExternalPdfMeta): Promise<string> {
   const res = await fetch("/api/sessions/external", {
     method: "POST",
-    headers,
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: meta.url, filename: meta.filename, total_slides: meta.totalSlides }),
   });
   if (!res.ok) {

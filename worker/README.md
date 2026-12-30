@@ -3,7 +3,7 @@
 The Express app from `server/`, run by a Worker. `src/index.ts` stands where
 `server/index.ts` does on Node.
 
-**Not finished**: there are no live sessions or accounts here yet. Decks kept in
+**Not finished**: there are no live sessions here yet. Accounts and decks kept in
 the browser work, and so do `/api/present`, `/api/check` and MCP; the routes that
 share a deck answer `501` (`server/routes/unavailable.ts`) and the page doesn't
 offer them. It is deployed
@@ -14,6 +14,7 @@ staging.presio.xyz and staging.presio.ch show too.
 |---|---|
 | `src/static.ts` | The client's files and `/schema`, answered before Express, with byte ranges |
 | `src/files.ts` | Decks and handouts from R2 at `/files/`, with byte ranges |
+| `src/accounts.ts` | `server/accounts/` with D1, Cloudflare's mail and these secrets |
 | `src/storage.ts` | D1 and R2, behind the client local mode uses for SQLite and files |
 | `src/turn.ts` | One upload parsed at a time; the next gets `503` with `Retry-After` |
 | `src/site.ts` | `index.html` and the agent docs, which Node reads from disk |
@@ -44,6 +45,18 @@ It builds the client first, and names the version after the commit (`/healthz`).
 New migrations in `server/migrations/` are applied to D1 before the code goes out,
 so each must work with the version still running.
 `npx wrangler rollback` goes back to the version before.
+
+## Secrets
+
+Set once with `npx wrangler secret put <name>`; deploys keep them.
+
+| | |
+|---|---|
+| `AUTH_SECRET` | Turns accounts on, and signs logins: any 64 random characters. A new one signs everyone out. |
+| `TURNSTILE_SECRET_KEY` | Of the Turnstile widget whose key is in `wrangler.jsonc` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | "Continue with GitHub". The OAuth app needs the callback `https://<host>/api/auth/callback/github`. |
+
+Previews have none, so no accounts.
 
 ## Previews
 

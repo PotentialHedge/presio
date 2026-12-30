@@ -16,7 +16,7 @@ import type { RouteDeps } from "./index.js";
 /** How long after an ended session's start a new one still counts as its continuation. */
 const SUCCESSOR_WINDOW_MS = 12 * 60 * 60 * 1000;
 
-export function registerDeckRoutes(app: express.Express, { supabase, io, socketState }: RouteDeps) {
+export function registerDeckRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
   // Replace a synced presentation's PDF in place, keeping its id, code,
   // controller token and passphrase. Two callers:
   //
@@ -39,7 +39,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
     }
 
     const row = await loadControlledSession(
-      supabase, req, res,
+      db, req, res,
       "id, local, pdf_path, pdf_url, user_id, controller_token, filename, current_slide",
       { owner: true, activeOnly: false },
     );
@@ -57,7 +57,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
     const { totalSlides } = pages;
     const filename = deckTitle(typeof req.body.filename === "string" ? req.body.filename : "");
 
-    const result = await replaceHostedPdf(supabase, row, { buffer: file.buffer, totalSlides, filename });
+    const result = await replaceHostedPdf(db, row, { buffer: file.buffer, totalSlides, filename });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
@@ -87,7 +87,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
   //   - 502 when the remote host is unreachable or errors — the client backs
   //     off and keeps today's behaviour; nothing surfaces to the presenter.
   app.get("/api/sessions/:id/remote-version", async (req, res) => {
-    const row = await loadControlledSession(supabase, req, res, "id, local, pdf_url, user_id, controller_token", { owner: true });
+    const row = await loadControlledSession(db, req, res, "id, local, pdf_url, user_id, controller_token", { owner: true });
     if (!row) return;
     if (row.local || !row.pdf_url) {
       res.status(404).json({ error: "This presentation is not backed by an external URL" });
@@ -126,7 +126,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
     }
 
     const row = await loadControlledSession(
-      supabase, req, res,
+      db, req, res,
       "id, local, pdf_url, user_id, controller_token, filename, current_slide",
       { owner: true },
     );
@@ -136,7 +136,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       return;
     }
 
-    const { error: updateError } = await supabase
+    const { error: updateError } = await db
       .from("sessions")
       .update({ total_slides: totalSlides, current_slide: clampSlide(row.current_slide, totalSlides) })
       .eq("id", row.id);
@@ -159,7 +159,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
   // no successor yet, and the viewer page keeps asking. An unknown code is a
   // 404, like the session itself. Anonymous sessions have no owner to follow.
   app.get("/api/sessions/:id/next", async (req, res) => {
-    const { data: row, error } = await supabase
+    const { data: row, error } = await db
       .from("sessions")
       .select("id, status, expires_at, user_id, created_at")
       .eq("id", req.params.id)
@@ -175,7 +175,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
     }
 
     const start = new Date(row.created_at).getTime();
-    const { data: candidates } = await supabase
+    const { data: candidates } = await db
       .from("sessions")
       .select("id, created_at")
       .eq("user_id", row.user_id)
@@ -184,8 +184,8 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       .gt("expires_at", new Date().toISOString())
       .gt("created_at", row.created_at);
     const next = (candidates ?? [])
-      .filter((c) => new Date(c.created_at).getTime() - start <= SUCCESSOR_WINDOW_MS)
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
+      .filter((c: { created_at: string }) => new Date(c.created_at).getTime() - start <= SUCCESSOR_WINDOW_MS)
+      .sort((a: { created_at: string }, b: { created_at: string }) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
     res.json({ ended: true, next: next?.id ?? null });
   });
 
@@ -195,7 +195,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
   // elsewhere anyway.
   app.get("/api/sessions/:id/similar", async (req, res) => {
     const typed = String(req.params.id).toUpperCase();
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("sessions")
       .select("id")
       .eq("local", false)
@@ -212,7 +212,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
   });
 
   app.get("/api/sessions/:id", async (req, res) => {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("sessions")
       .select("id, pdf_path, pdf_url, filename, total_slides, current_slide, local")
       .eq("id", req.params.id)
@@ -224,7 +224,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       return;
     }
 
-    // External sessions store the URL directly; Supabase-hosted ones derive a
+    // External sessions store the URL directly; ones we host derive a
     // public URL from the object path. Local sessions (including staged handoffs)
     // must never expose pdfUrl — the PDF only belongs in the presenter's browser.
     const pdfUrl = data.local
@@ -232,7 +232,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       : data.pdf_url
         ? data.pdf_url
         : data.pdf_path
-          ? deckUrl(supabase, data.pdf_path)
+          ? deckUrl(db, data.pdf_path)
           : "";
 
     // Return only fields the client needs; never leak controller_token,

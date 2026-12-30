@@ -10,7 +10,7 @@ export function useRecentDecks(refresh: unknown, userId: string | undefined) {
   const [recents, setRecents] = useState<RecentDeck[]>([]);
   useEffect(() => {
     let cancelled = false;
-    void listRecentDecks().then((decks) => {
+    void listRecentDecks(!!userId).then((decks) => {
       if (!cancelled) setRecents(decks);
     });
     return () => {

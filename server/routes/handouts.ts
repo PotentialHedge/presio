@@ -14,10 +14,9 @@
 // (x-handout-token), or the signed-in account that created it.
 
 import type express from "express";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import { customAlphabet, nanoid } from "nanoid";
-import { requireUser, resolveOptionalUserId, safeEqual } from "../auth.js";
-import { isLocalMode } from "../local/mode.js";
+import { currentUser, hasAccounts, safeEqual } from "../auth.js";
 import { countDeckPages } from "../lib/pdfDoc.js";
 import { deckTitle, isPdfUpload, singleField, uploadField } from "../lib/upload.js";
 
@@ -91,8 +90,8 @@ function readPlugins(stored: unknown): PluginSnapshot {
 }
 
 /** Live handouts this account has, or null when the count failed. */
-async function liveCount(supabase: SupabaseClient, userId: string): Promise<number | null> {
-  const { count, error } = await supabase
+async function liveCount(db: Db, userId: string): Promise<number | null> {
+  const { count, error } = await db
     .from("handouts")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
@@ -100,10 +99,10 @@ async function liveCount(supabase: SupabaseClient, userId: string): Promise<numb
   return error ? null : (count ?? 0);
 }
 
-async function insertHandout(supabase: SupabaseClient, row: Record<string, unknown>): Promise<string | null> {
+async function insertHandout(db: Db, row: Record<string, unknown>): Promise<string | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = generateHandoutId();
-    const { error } = await supabase.from("handouts").insert({ ...row, id });
+    const { error } = await db.from("handouts").insert({ ...row, id });
     if (!error) return id;
     if (error.code !== UNIQUE_VIOLATION) {
       console.error("Failed to create handout:", error);
@@ -121,8 +120,8 @@ interface HandoutRow {
 }
 
 /** The live handout `req.params.id` names, when the caller owns it; otherwise answers and returns null. */
-async function loadOwned(supabase: SupabaseClient, req: express.Request, res: express.Response): Promise<HandoutRow | null> {
-  const { data: row, error } = await supabase
+async function loadOwned(db: Db, req: express.Request, res: express.Response): Promise<HandoutRow | null> {
+  const { data: row, error } = await db
     .from("handouts")
     .select("id, pdf_path, owner_token, user_id")
     .eq("id", String(req.params.id).toUpperCase())
@@ -132,7 +131,7 @@ async function loadOwned(supabase: SupabaseClient, req: express.Request, res: ex
     res.status(404).json({ error: "Handout not found or expired" });
     return null;
   }
-  const userId = await resolveOptionalUserId(supabase, req);
+  const userId = (await currentUser(req))?.id ?? null;
   const token = req.get("x-handout-token") || "";
   if (!safeEqual(token, row.owner_token) && !(userId && row.user_id === userId)) {
     res.status(403).json({ error: "Not authorized" });
@@ -141,24 +140,24 @@ async function loadOwned(supabase: SupabaseClient, req: express.Request, res: ex
   return row as HandoutRow;
 }
 
-export function registerHandoutRoutes(app: express.Express, supabase: SupabaseClient) {
-  const bucket = () => supabase.storage.from("presentations");
+export function registerHandoutRoutes(app: express.Express, db: Db) {
+  const bucket = () => db.storage.from("presentations");
 
   app.post("/api/handouts", uploadField("pdf"), async (req, res) => {
     // A handout is an account's: it stores the deck on the server for
     // anyone with the link, so it needs a signed-in owner, and each account
     // has a cap. Local mode has no accounts, so no handouts either.
-    if (isLocalMode) {
+    if (!hasAccounts(req)) {
       res.status(403).json({ error: "Handout links need accounts, which this Presio doesn't have", code: "accounts_required" });
       return;
     }
-    const user = await requireUser(supabase, req);
+    const user = await currentUser(req);
     if (!user) {
       res.status(401).json({ error: "Sign in to create a handout link" });
       return;
     }
     const userId = user.id;
-    const live = await liveCount(supabase, userId);
+    const live = await liveCount(db, userId);
     if (live === null) {
       res.status(500).json({ error: "Failed to check handout limit" });
       return;
@@ -202,7 +201,7 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
 
     const ownerToken = nanoid(24);
     const expiresAt = expiry();
-    const id = await insertHandout(supabase, {
+    const id = await insertHandout(db, {
       pdf_path: pdfPath,
       filename: deckTitle(rawName) || "Presentation",
       total_slides: pages.totalSlides,
@@ -220,7 +219,7 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
   });
 
   app.get("/api/handouts/:id", async (req, res) => {
-    const { data: row, error } = await supabase
+    const { data: row, error } = await db
       .from("handouts")
       .select("id, pdf_path, filename, total_slides, plugins, expires_at")
       .eq("id", String(req.params.id).toUpperCase())
@@ -242,7 +241,7 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
 
   // Same link, new deck (and plugin snapshot); the 30 days start over.
   app.post("/api/handouts/:id/pdf", uploadField("pdf"), async (req, res) => {
-    const row = await loadOwned(supabase, req, res);
+    const row = await loadOwned(db, req, res);
     if (!row) return;
     const file = req.file;
     if (!isPdfUpload(file)) {
@@ -267,7 +266,7 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
     }
     const rawName = typeof req.body.filename === "string" ? deckTitle(req.body.filename) : "";
     const expiresAt = expiry();
-    const { error: updateError } = await supabase
+    const { error: updateError } = await db
       .from("handouts")
       .update({
         pdf_path: pdfPath,
@@ -287,9 +286,9 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
   });
 
   app.delete("/api/handouts/:id", async (req, res) => {
-    const row = await loadOwned(supabase, req, res);
+    const row = await loadOwned(db, req, res);
     if (!row) return;
-    await expireHandouts(supabase, [row], { now: true });
+    await expireHandouts(db, [row], { now: true });
     res.json({ ok: true });
   });
 }
@@ -299,27 +298,27 @@ export function registerHandoutRoutes(app: express.Express, supabase: SupabaseCl
  * empty pdf_path) so a short id is never reissued to someone else soon after.
  */
 export async function expireHandouts(
-  supabase: SupabaseClient,
+  db: Db,
   rows: { id: string; pdf_path: string }[],
   { now = false } = {},
 ): Promise<void> {
   if (!rows.length) return;
   const paths = rows.map((r) => r.pdf_path).filter(Boolean);
-  if (paths.length) await supabase.storage.from("presentations").remove(paths);
-  await supabase
+  if (paths.length) await db.storage.from("presentations").remove(paths);
+  await db
     .from("handouts")
     .update({ pdf_path: "", ...(now ? { expires_at: nowIso() } : {}) })
     .in("id", rows.map((r) => r.id));
 }
 
 /** The hourly sweep: handouts past their expiry that still hold a PDF. */
-export async function sweepExpiredHandouts(supabase: SupabaseClient): Promise<number> {
-  const { data } = await supabase
+export async function sweepExpiredHandouts(db: Db): Promise<number> {
+  const { data } = await db
     .from("handouts")
     .select("id, pdf_path")
     .neq("pdf_path", "")
     .lt("expires_at", nowIso());
   if (!data?.length) return 0;
-  await expireHandouts(supabase, data);
+  await expireHandouts(db, data);
   return data.length;
 }

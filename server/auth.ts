@@ -1,6 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
 import type express from "express";
-import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 /** Constant-time string comparison for secrets (passphrases, controller
  *  tokens), so a comparison can't leak how many leading characters matched.
@@ -11,36 +10,38 @@ export function safeEqual(a: string, b: string): boolean {
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
-/** Extract the bearer token from an Authorization header, or "" if absent. */
-export function getBearerToken(req: express.Request): string {
-  const authHeader = req.headers.authorization || "";
-  return authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+export interface User {
+  id: string;
+  email: string;
 }
 
-/** Resolve the owner from an optional bearer token. Anonymous callers are fine —
- *  an absent or invalid token simply yields null. */
-export async function resolveOptionalUserId(
-  supabase: SupabaseClient,
-  req: express.Request
-): Promise<string | null> {
-  const token = getBearerToken(req);
-  if (!token) return null;
+/** Accounts, where a server has them (accounts/index.ts). */
+export interface Accounts {
+  /** Everything under /api/auth. */
+  handler: express.RequestHandler;
+  /** Who is signed in, going by this request's cookie or API token. */
+  userOf(req: express.Request): Promise<User | null>;
+  /** A token for `Authorization: Bearer`, which acts as this user. */
+  createToken(userId: string): Promise<string>;
+  /** What the page needs to know to offer signing in. */
+  github: boolean;
+  signUp: boolean;
+  turnstileSiteKey?: string;
+}
+
+const accountsOf = (req: express.Request): Accounts | null => req.app.locals.accounts ?? null;
+
+/** Whether this server has accounts at all. Without them, holding a deck's
+ *  controller token is the only authority there is. */
+export const hasAccounts = (req: express.Request): boolean => accountsOf(req) !== null;
+
+/** Who is signed in, or null. Never throws: anonymous callers are fine wherever
+ *  this is asked, and the routes that need someone say so. */
+export async function currentUser(req: express.Request): Promise<User | null> {
   try {
-    const { data } = await supabase.auth.getUser(token);
-    return data.user?.id ?? null;
-  } catch {
+    return (await accountsOf(req)?.userOf(req)) ?? null;
+  } catch (err) {
+    console.error("Couldn't look up who is signed in:", err);
     return null;
   }
-}
-
-/** Require a valid bearer token, returning the authenticated user or null. */
-export async function requireUser(
-  supabase: SupabaseClient,
-  req: express.Request
-): Promise<User | null> {
-  const token = getBearerToken(req);
-  if (!token) return null;
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) return null;
-  return data.user;
 }

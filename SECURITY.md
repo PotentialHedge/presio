@@ -27,8 +27,8 @@ container tags and how to upgrade.
 ## Scope
 
 The hosted service at presio.ch / presio.xyz and this repository's self-hosted deployment
-(`deploy/`, `docker-compose.yml`, `local.docker-compose.yml`) are both in
-scope. Note that in `PRESIO_MODE=local` there is deliberately no
+(`deploy/`, `local.docker-compose.yml`, `worker/`) are both in
+scope. Note that without `PRESIO_AUTH=on` there is deliberately no
 authentication — anyone who can reach the port can present. That mode is
 intended for a personal machine or a trusted LAN, and running it on a public
 address is a deployment choice rather than a vulnerability.

@@ -1,13 +1,14 @@
 // Presio on Cloudflare Workers: the same Express app as server/index.ts, behind
-// a fetch handler, with D1 and R2 for storage. There are no live sessions or
-// accounts here yet, so what needs them answers 501 (server/routes/unavailable.ts).
+// a fetch handler, with D1 and R2 for storage. There are no live sessions
+// here yet, so what needs them answers 501 (server/routes/unavailable.ts).
 
+import "../../server/lib/bundled.js";
 import { handleAsNodeRequest } from "cloudflare:node";
 import { createServer } from "node:http";
-import "../../server/lib/bundledPdfWorker.js";
 import { createApp } from "../../server/app.js";
 import { cleanupExpired } from "../../server/lib/cleanup.js";
 import { workerSite } from "./site.js";
+import { accounts } from "./accounts.js";
 import { serveFile } from "./files.js";
 import { serveStatic } from "./static.js";
 import { storage } from "./storage.js";
@@ -16,7 +17,7 @@ import { inTurn } from "./turn.js";
 /** Not a real port: only what ties the server to handleAsNodeRequest. */
 const PORT = 3001;
 
-createServer(createApp({ supabase: storage, io: null, site: workerSite })).listen(PORT);
+createServer(createApp({ db: storage, accounts, io: null, site: workerSite })).listen(PORT);
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -29,6 +30,6 @@ export default {
   },
 
   async scheduled(): Promise<void> {
-    await cleanupExpired({ supabase: storage, io: null });
+    await cleanupExpired({ db: storage, io: null });
   },
 };

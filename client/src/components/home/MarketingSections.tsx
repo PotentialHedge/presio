@@ -10,7 +10,6 @@ import { GitHubIcon } from "@/components/GitHubIcon";
 import { track } from "@/lib/analytics";
 import { createExternalSession, loadExternalPdfMeta } from "@/lib/externalSession";
 import { TYPST_PACKAGE_VERSION } from "@/lib/packageVersions";
-import { supabase } from "@/lib/supabaseClient";
 import { LatexMark, TypstMark } from "./BrandMarks";
 import {
   LATEX_EXAMPLE_PDF_URL,
@@ -84,8 +83,7 @@ function useOpenExample() {
         track("open-example", { kind });
         const url = kind === "typst" ? TYPST_EXAMPLE_PDF_URL : LATEX_EXAMPLE_PDF_URL;
         const meta = await loadExternalPdfMeta(url);
-        const { data: sessionData } = await supabase.auth.getSession();
-        const id = await createExternalSession(meta, sessionData.session?.access_token);
+        const id = await createExternalSession(meta);
         navigate(`/s/${id}/share`);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : "Failed to open example");

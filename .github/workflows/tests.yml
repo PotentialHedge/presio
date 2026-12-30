@@ -71,13 +71,6 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    env:
-      # The gitignored client/.env isn't available in CI; without a Supabase
-      # URL the login UI is compiled out entirely (see lib/authMode.ts). A
-      # placeholder enables the UI for e2e without talking to a real backend
-      # — rendering makes no network requests with it. Set at job level
-      # because Playwright's webServer command rebuilds the client itself.
-      VITE_SUPABASE_URL: https://e2e-placeholder.supabase.co
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

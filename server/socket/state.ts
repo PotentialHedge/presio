@@ -2,7 +2,7 @@
 // that routes need too (ending a session, replacing its deck).
 
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import {
   MAX_PLUGINS_PER_SESSION,
   MAX_RETAINED_PER_PLUGIN,
@@ -87,7 +87,7 @@ export function forgetDeckRetained(state: SocketState, sessionId: string) {
 /** What each group of handlers is given. */
 export interface SocketDeps {
   io: Server;
-  supabase: SupabaseClient;
+  db: Db;
   state: SocketState;
 }
 

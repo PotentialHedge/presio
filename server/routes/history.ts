@@ -1,5 +1,5 @@
 import express from "express";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import { safeEqual } from "../auth.js";
 import { HistoryError, MAX_BLOB_BYTES, SHA256_RE, type HistoryStore } from "../history.js";
 
@@ -13,7 +13,7 @@ import { HistoryError, MAX_BLOB_BYTES, SHA256_RE, type HistoryStore } from "../h
 
 const SESSION_ID_RE = /^[A-Z0-9]{6}$/;
 
-export function registerHistoryRoutes(app: express.Express, { supabase, history }: { supabase: SupabaseClient; history: HistoryStore }) {
+export function registerHistoryRoutes(app: express.Express, { db, history }: { db: Db; history: HistoryStore }) {
   app.put(
     "/api/sessions/:id/blobs/:sha",
     express.raw({ type: () => true, limit: MAX_BLOB_BYTES }),
@@ -23,7 +23,7 @@ export function registerHistoryRoutes(app: express.Express, { supabase, history 
         res.status(400).json({ error: "Bad blob address" });
         return;
       }
-      const { data } = await supabase.from("sessions").select("controller_token").eq("id", id).neq("status", "expired").single();
+      const { data } = await db.from("sessions").select("controller_token").eq("id", id).neq("status", "expired").single();
       if (!data) {
         res.status(404).json({ error: "Session not found" });
         return;

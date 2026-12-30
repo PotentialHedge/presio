@@ -157,7 +157,7 @@ claude mcp add --transport http presio https://presio.ch/mcp
 For a full deployment (accounts, cross-device sync, your own domain) see
 [`deploy/README.md`](deploy/README.md).
 
-For a single offline container with no accounts or Supabase:
+For a container on your own machine or network, without accounts:
 
 ```bash
 docker run -d -p 3001:3001 -e PRESIO_MODE=local -e LOCAL_DATA_DIR=/data \
@@ -167,5 +167,4 @@ docker run -d -p 3001:3001 -e PRESIO_MODE=local -e LOCAL_DATA_DIR=/data \
 
 `:1` tracks the current major version, so it gets no breaking changes (see
 [Versions and upgrading](deploy/README.md#versions-and-upgrading)). See
-[Running fully local / offline](deploy/README.md#running-fully-local--offline)
-for what this mode includes.
+[`deploy/README.md`](deploy/README.md) for joining from other devices.

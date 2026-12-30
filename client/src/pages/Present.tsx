@@ -3,7 +3,6 @@ import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { loadExternalPdfMeta, createExternalSession } from "@/lib/externalSession";
-import { supabase } from "@/lib/supabaseClient";
 import { track } from "@/lib/analytics";
 
 // Deep link: /present?from=<url-to-pdf> creates a shareable session from an
@@ -23,8 +22,7 @@ export default function Present() {
     (async () => {
       try {
         const meta = await loadExternalPdfMeta(from);
-        const { data: sessionData } = await supabase.auth.getSession();
-        const id = await createExternalSession(meta, sessionData.session?.access_token);
+        const id = await createExternalSession(meta);
         track("present-link", { ok: true });
         if (!cancelled) navigate(`/s/${id}?role=controller`, { replace: true });
       } catch (e: unknown) {

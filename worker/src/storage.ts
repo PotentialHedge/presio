@@ -1,11 +1,10 @@
 // D1 and R2 behind the client the routes use (server/local/sqlClient.ts).
 
 import { env } from "cloudflare:workers";
-import type { AppDeps } from "../../server/app.js";
 import type { SqlDriver } from "../../server/local/queryBuilder.js";
 import { createSqlClient, type Bucket } from "../../server/local/sqlClient.js";
 
-const d1: SqlDriver = {
+export const d1: SqlDriver = {
   all: async (sql, params) => (await env.DB.prepare(sql).bind(...params).all()).results,
   run: async (sql, params) => (await env.DB.prepare(sql).bind(...params).run()).meta.changes,
 };
@@ -44,4 +43,4 @@ const createBucket = (): Bucket => ({
   getPublicUrl: (path) => ({ data: { publicUrl: `/files/${path}` } }),
 });
 
-export const storage = createSqlClient(d1, createBucket) as unknown as AppDeps["supabase"];
+export const storage = createSqlClient(d1, createBucket);

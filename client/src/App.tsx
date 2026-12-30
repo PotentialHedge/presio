@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ThemeProvider } from "@/lib/theme";
 import { AuthProvider } from "@/lib/auth";
-import { PasswordRecoveryDialog } from "@/components/PasswordRecoveryDialog";
+import { GitHubFailedDialog } from "@/components/GitHubFailedDialog";
 import { PluginPrompts } from "@/components/plugins/TrustPrompt";
 import { ReloadPrompt } from "@/components/ReloadPrompt";
 import Home from "@/pages/Home";
@@ -75,7 +75,7 @@ export default function App() {
           </OriginGuard>
           <SessionRecording />
           <ReloadPrompt />
-          <PasswordRecoveryDialog />
+          <GitHubFailedDialog />
           {/* ?plugins= links, Settings' "Add plugin" and plugin updates all
               ask here, on whichever page the presenter is on. */}
           <PluginPrompts />

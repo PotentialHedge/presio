@@ -8,7 +8,7 @@
 
 import type express from "express";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../../local/sqlClient.js";
 import type { SocketState } from "../../socket/index.js";
 import { registerHandoffRoutes } from "./handoff.js";
 import { registerSyncRoutes } from "./sync.js";
@@ -16,7 +16,7 @@ import { registerDeckRoutes } from "./deck.js";
 import { registerAccessRoutes } from "./access.js";
 
 export interface RouteDeps {
-  supabase: SupabaseClient;
+  db: Db;
   io: Server | null;
   socketState?: SocketState;
 }

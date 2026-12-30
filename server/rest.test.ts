@@ -4,10 +4,10 @@ import http from "http";
 import path from "path";
 import request from "supertest";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
-import { FakeSupabase, type SessionRow } from "./test/fakeSupabase.js";
+import { FakeDb, type SessionRow } from "./test/fakeDb.js";
 
 // A no-op io stand-in: the DELETE route only calls io.in(id).fetchSockets(),
 // and the deck-update path broadcasts via io.to(id).emit(). Emissions are
@@ -20,8 +20,8 @@ const fakeIo = {
   }),
 } as unknown as Server;
 
-function appWith(fake: FakeSupabase) {
-  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo, site: nodeSite });
+function appWith(fake: FakeDb) {
+  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, io: fakeIo, site: nodeSite });
 }
 
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
@@ -46,7 +46,7 @@ const baseRow = (over: Partial<SessionRow>): SessionRow => ({
 
 describe("GET /api/sessions/:id", () => {
   it("never leaks controller_token, passphrase, or user_id", async () => {
-    const app = appWith(new FakeSupabase([baseRow({})]));
+    const app = appWith(new FakeDb([baseRow({})]));
     const res = await request(app).get("/api/sessions/ABC123");
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty("controller_token");
@@ -58,13 +58,13 @@ describe("GET /api/sessions/:id", () => {
   });
 
   it("404s for an unknown session", async () => {
-    const app = appWith(new FakeSupabase([]));
+    const app = appWith(new FakeDb([]));
     const res = await request(app).get("/api/sessions/NOPE");
     expect(res.status).toBe(404);
   });
 
   it("404s for an expired session", async () => {
-    const app = appWith(new FakeSupabase([baseRow({ status: "expired" })]));
+    const app = appWith(new FakeDb([baseRow({ status: "expired" })]));
     const res = await request(app).get("/api/sessions/ABC123");
     expect(res.status).toBe(404);
   });
@@ -72,7 +72,7 @@ describe("GET /api/sessions/:id", () => {
 
 describe("DELETE /api/sessions/:id (controller-token auth)", () => {
   it("403s without the right x-controller-token", async () => {
-    const fake = new FakeSupabase([baseRow({})]);
+    const fake = new FakeDb([baseRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .delete("/api/sessions/ABC123")
@@ -82,13 +82,13 @@ describe("DELETE /api/sessions/:id (controller-token auth)", () => {
   });
 
   it("403s when the header is absent", async () => {
-    const app = appWith(new FakeSupabase([baseRow({})]));
+    const app = appWith(new FakeDb([baseRow({})]));
     const res = await request(app).delete("/api/sessions/ABC123");
     expect(res.status).toBe(403);
   });
 
   it("marks the session expired (not deleted) when the token matches", async () => {
-    const fake = new FakeSupabase([baseRow({})]);
+    const fake = new FakeDb([baseRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .delete("/api/sessions/ABC123")
@@ -102,13 +102,13 @@ describe("DELETE /api/sessions/:id (controller-token auth)", () => {
 
 describe("POST /api/sessions/:id/claim (auth)", () => {
   it("401s without a bearer token", async () => {
-    const app = appWith(new FakeSupabase([baseRow({ local: true })]));
+    const app = appWith(new FakeDb([baseRow({ local: true })]));
     const res = await request(app).post("/api/sessions/ABC123/claim");
     expect(res.status).toBe(401);
   });
 
   it("409s when the presentation is already synced", async () => {
-    const fake = new FakeSupabase([baseRow({ local: false })]).addToken("tok", "user-1");
+    const fake = new FakeDb([baseRow({ local: false })]).addToken("tok", "user-1");
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/sessions/ABC123/claim")
@@ -118,7 +118,7 @@ describe("POST /api/sessions/:id/claim (auth)", () => {
   });
 
   it("403s when the concurrent-presentation cap is reached", async () => {
-    const fake = new FakeSupabase([
+    const fake = new FakeDb([
       baseRow({ id: "S1", local: false, user_id: "user-1" }),
       baseRow({ id: "S2", local: false, user_id: "user-1" }),
       baseRow({ id: "S3", local: false, user_id: "user-1" }),
@@ -133,7 +133,7 @@ describe("POST /api/sessions/:id/claim (auth)", () => {
   });
 
   it("uploads the PDF and flips the session from local to synced", async () => {
-    const fake = new FakeSupabase([baseRow({ local: true, pdf_path: "", user_id: null })]).addToken("tok", "user-1");
+    const fake = new FakeDb([baseRow({ local: true, pdf_path: "", user_id: null })]).addToken("tok", "user-1");
     const res = await request(appWith(fake))
       .post("/api/sessions/ABC123/claim")
       .set("Authorization", "Bearer tok")
@@ -150,7 +150,7 @@ describe("POST /api/sessions/:id/claim (auth)", () => {
   // status and used to escape to Express's default handler — an HTML 500 the
   // client parses as a generic failure, with only a stack trace in the logs.
   it("answers a truncated multipart body with 400 JSON, not an HTML 500", async () => {
-    const app = appWith(new FakeSupabase([baseRow({ local: true })]).addToken("tok", "user-1"));
+    const app = appWith(new FakeDb([baseRow({ local: true })]).addToken("tok", "user-1"));
     const server = http.createServer(app).listen(0);
     const port = (server.address() as { port: number }).port;
 
@@ -191,7 +191,7 @@ describe("POST /api/sessions/:id/claim (auth)", () => {
 
 describe("POST /api/sessions/external (validation)", () => {
   it("400s on a non-https URL", async () => {
-    const app = appWith(new FakeSupabase([]));
+    const app = appWith(new FakeDb([]));
     const res = await request(app)
       .post("/api/sessions/external")
       .send({ url: "http://example.com/x.pdf", filename: "x", total_slides: 5 });
@@ -199,7 +199,7 @@ describe("POST /api/sessions/external (validation)", () => {
   });
 
   it("400s on missing filename / slides", async () => {
-    const app = appWith(new FakeSupabase([]));
+    const app = appWith(new FakeDb([]));
     const res = await request(app)
       .post("/api/sessions/external")
       .send({ url: "https://example.com/x.pdf" });
@@ -207,7 +207,7 @@ describe("POST /api/sessions/external (validation)", () => {
   });
 
   it("creates a session for a valid external PDF", async () => {
-    const fake = new FakeSupabase([]);
+    const fake = new FakeDb([]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/sessions/external")
@@ -236,7 +236,7 @@ const handoffRow = (over: Partial<SessionRow> = {}): SessionRow => ({
 
 describe("POST /api/present (create)", () => {
   it("keeps today's create behaviour when no session_id is given", async () => {
-    const fake = new FakeSupabase([]);
+    const fake = new FakeDb([]);
     const app = appWith(fake);
     const res = await request(app).post("/api/present").attach("file", realPdf, {
       filename: "deck.pdf",
@@ -253,7 +253,7 @@ describe("POST /api/present (create)", () => {
 
 describe("POST /api/present (update in place)", () => {
   it("replaces a local handoff deck and returns the same link and token", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -278,7 +278,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("accepts the token via the x-controller-token header too", async () => {
-    const fake = new FakeSupabase([handoffRow({ pdf_path: "" })]); // handoff already completed
+    const fake = new FakeDb([handoffRow({ pdf_path: "" })]); // handoff already completed
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -294,7 +294,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("403s on a wrong token and leaves the row untouched", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -309,7 +309,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("401s when session_id is given without any controller token", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -321,7 +321,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("404s on an unknown session instead of creating a new one", async () => {
-    const fake = new FakeSupabase([]);
+    const fake = new FakeDb([]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -335,7 +335,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("404s on an expired session", async () => {
-    const fake = new FakeSupabase([handoffRow({ status: "expired" })]);
+    const fake = new FakeDb([handoffRow({ status: "expired" })]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -347,7 +347,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("returns exactly the documented response shape", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -364,7 +364,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("400s when session_id is sent twice instead of silently creating", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -381,7 +381,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("400s when controller_token is sent twice", async () => {
-    const fake = new FakeSupabase([handoffRow({})]);
+    const fake = new FakeDb([handoffRow({})]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -396,7 +396,7 @@ describe("POST /api/present (update in place)", () => {
 
   it("404s on a session past expires_at that the sweeper has not marked yet", async () => {
     const past = new Date(Date.now() - 86_400_000).toISOString();
-    const fake = new FakeSupabase([handoffRow({ expires_at: past })]);
+    const fake = new FakeDb([handoffRow({ expires_at: past })]);
     const app = appWith(fake);
     const res = await request(app)
       .post("/api/present")
@@ -410,7 +410,7 @@ describe("POST /api/present (update in place)", () => {
   });
 
   it("updates a synced hosted deck and broadcasts deck_updated", async () => {
-    const fake = new FakeSupabase([
+    const fake = new FakeDb([
       baseRow({ current_slide: 50 }), // clamp into range
     ]);
     fakeEmissions.length = 0;
@@ -441,13 +441,13 @@ describe("GET /api/sessions/mine (account list)", () => {
     baseRow({ user_id: "user-1", created_at: "2026-08-01T00:00:00.000Z", ...over });
 
   it("401s without a bearer token", async () => {
-    const app = appWith(new FakeSupabase([owned({})]));
+    const app = appWith(new FakeDb([owned({})]));
     const res = await request(app).get("/api/sessions/mine");
     expect(res.status).toBe(401);
   });
 
   it("401s on an unrecognised bearer token", async () => {
-    const app = appWith(new FakeSupabase([owned({})]).addToken("good", "user-1"));
+    const app = appWith(new FakeDb([owned({})]).addToken("good", "user-1"));
     const res = await request(app)
       .get("/api/sessions/mine")
       .set("Authorization", "Bearer nope");
@@ -455,7 +455,7 @@ describe("GET /api/sessions/mine (account list)", () => {
   });
 
   it("returns only the caller's rows, never another account's", async () => {
-    const fake = new FakeSupabase([
+    const fake = new FakeDb([
       owned({ id: "MINE01" }),
       owned({ id: "THEIR1", user_id: "user-2" }),
     ]).addToken("tok", "user-1");
@@ -468,7 +468,7 @@ describe("GET /api/sessions/mine (account list)", () => {
 
   it("excludes local, expired and past-expiry rows", async () => {
     const past = new Date(Date.now() - 86_400_000).toISOString();
-    const fake = new FakeSupabase([
+    const fake = new FakeDb([
       owned({ id: "LIVE01" }),
       owned({ id: "LOCAL1", local: true }),
       owned({ id: "ENDED1", status: "expired" }),
@@ -482,7 +482,7 @@ describe("GET /api/sessions/mine (account list)", () => {
   });
 
   it("orders newest first", async () => {
-    const fake = new FakeSupabase([
+    const fake = new FakeDb([
       owned({ id: "OLD001", created_at: "2026-01-01T00:00:00.000Z" }),
       owned({ id: "NEW001", created_at: "2026-08-20T00:00:00.000Z" }),
       owned({ id: "MID001", created_at: "2026-05-05T00:00:00.000Z" }),
@@ -494,7 +494,7 @@ describe("GET /api/sessions/mine (account list)", () => {
   });
 
   it("returns the whitelisted fields — the controller token, and no passphrase", async () => {
-    const fake = new FakeSupabase([owned({})]).addToken("tok", "user-1");
+    const fake = new FakeDb([owned({})]).addToken("tok", "user-1");
     const res = await request(appWith(fake))
       .get("/api/sessions/mine")
       .set("Authorization", "Bearer tok");

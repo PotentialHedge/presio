@@ -3,7 +3,7 @@ import { MAX_MESSAGE_BYTES, MESSAGE_TYPE_RE, VIEWER_ADDRESS_RE } from "../shared
 import { jsonBytes, MAX_PDF_BYTES, MAX_RETAINED_BYTES_PER_PLUGIN, MAX_RETAINED_PER_PLUGIN } from "../shared/limits.js";
 
 // Pure validation/sanitization helpers, factored out of the request/socket
-// handlers so they can be unit-tested without a server or Supabase.
+// handlers so they can be unit-tested without a server or database.
 
 // Validate a user-supplied external PDF URL. This is a syntactic check only —
 // scheme and shape — and deliberately says nothing about where the URL points.

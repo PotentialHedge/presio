@@ -162,7 +162,7 @@ export function buildOpenApi(base: string) {
         post: {
           summary: "Create a handout: a short link anyone opens to page through the deck alone (BASE/h/<id>)",
           operationId: "createHandout",
-          description: "Requires Authorization: Bearer <login JWT> (at most 10 live per account); not available in local mode. Kept 30 days.",
+          description: "Requires Authorization: Bearer <API token> (at most 10 live per account); not available in local mode. Kept 30 days.",
           requestBody: {
             required: true,
             content: {
@@ -295,7 +295,7 @@ export function buildOpenApi(base: string) {
               in: "header",
               required: true,
               schema: { type: "string" },
-              description: "Bearer Presio login JWT",
+              description: "Bearer API token, created under Settings → Account",
             },
           ],
           responses: {

@@ -1,6 +1,6 @@
 import type express from "express";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod/v4";
@@ -9,7 +9,7 @@ import { createPresentHandoff, updatePresentDeck } from "../lib/presentHandoff.j
 import { trackServer } from "../lib/analytics.js";
 import { buildCheckReport } from "./check.js";
 import { agentDoc } from "./agentDocs.js";
-import { resolveOptionalUserId } from "../auth.js";
+import { currentUser } from "../auth.js";
 import { MAX_AGENT_PDF_BYTES, MAX_MCP_PDF_BYTES } from "../../shared/limits.js";
 import type { Site } from "../lib/site.js";
 import type { SocketState } from "../socket/index.js";
@@ -32,7 +32,7 @@ function pdfFrom(base64: string): Buffer | null {
   return buffer.length > MAX_MCP_PDF_BYTES ? null : buffer;
 }
 
-function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.Request, deps: McpDeps) {
+function createPresioMcp(db: Db, origin: string, req: express.Request, deps: McpDeps) {
   const server = new McpServer({
     name: "presio",
     version: "1.0.0",
@@ -77,7 +77,7 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
             isError: true,
           };
         }
-        const result = await updatePresentDeck(supabase, {
+        const result = await updatePresentDeck(db, {
           sessionId: session_id,
           token: controller_token,
           buffer,
@@ -101,8 +101,8 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
         };
         return { content: [{ type: "text" as const, text: JSON.stringify(updatedPayload, null, 2) }] };
       }
-      const userId = await resolveOptionalUserId(supabase, req);
-      const result = await createPresentHandoff(supabase, {
+      const userId = (await currentUser(req))?.id ?? null;
+      const result = await createPresentHandoff(db, {
         buffer,
         originalName: filename || "presentation.pdf",
         userId,
@@ -164,7 +164,7 @@ function createPresioMcp(supabase: SupabaseClient, origin: string, req: express.
   return server;
 }
 
-export function registerMcpRoutes(app: express.Express, supabase: SupabaseClient, deps: McpDeps) {
+export function registerMcpRoutes(app: express.Express, db: Db, deps: McpDeps) {
   app.get("/.well-known/mcp.json", (req, res) => {
     // Discovery metadata describes the server itself, so it names one origin
     // regardless of which domain the scanner happened to ask.
@@ -195,7 +195,7 @@ export function registerMcpRoutes(app: express.Express, supabase: SupabaseClient
     // Request-following: the handoff URL a tool hands back must be one the
     // caller can actually open, on the domain they reached us on.
     const origin = baseUrl(req);
-    const server = createPresioMcp(supabase, origin, req, deps);
+    const server = createPresioMcp(db, origin, req, deps);
     try {
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await server.connect(transport);

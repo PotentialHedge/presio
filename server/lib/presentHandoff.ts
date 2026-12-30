@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import type { Server } from "socket.io";
 import { nanoid } from "nanoid";
 import { countDeckPages } from "./pdfDoc.js";
@@ -18,7 +18,7 @@ export type PresentResult =
 
 /** Stage a PDF for local handoff; returns an open URL the browser claims into IndexedDB. */
 export async function createPresentHandoff(
-  supabase: SupabaseClient,
+  db: Db,
   opts: { buffer: Buffer; originalName: string; userId: string | null; baseUrl: string }
 ): Promise<PresentResult> {
   const pages = await countDeckPages(opts.buffer);
@@ -30,7 +30,7 @@ export async function createPresentHandoff(
   const passphrase = generatePassphrase();
   const pdfPath = `handoff/${nanoid(32)}.pdf`;
 
-  const id = await insertSession(supabase, {
+  const id = await insertSession(db, {
     pdf_path: pdfPath,
     filename,
     total_slides: totalSlides,
@@ -42,12 +42,12 @@ export async function createPresentHandoff(
   });
   if (!id) return { ok: false, status: 500, error: "Failed to create session" };
 
-  const { error: uploadError } = await supabase.storage
+  const { error: uploadError } = await db.storage
     .from("presentations")
     .upload(pdfPath, opts.buffer, { contentType: "application/pdf", upsert: false });
   if (uploadError) {
     console.error("Failed to stage PDF:", uploadError);
-    await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
+    await db.from("sessions").update({ status: "expired" }).eq("id", id);
     return { ok: false, status: 500, error: "Failed to upload PDF" };
   }
 
@@ -94,11 +94,11 @@ export type PresentUpdateResult =
  *     and viewers in the room get `deck_updated` so they reload live (same
  *     semantics as POST /api/sessions/:id/pdf).
  *
- * Authorization is by controller token only — agent-facing callers never hold
- * a Supabase session, so owner-based authorization doesn't apply here.
+ * Authorization is by controller token only — an agent has the
+ * token from creating it, and needn't belong to an account.
  */
 export async function updatePresentDeck(
-  supabase: SupabaseClient,
+  db: Db,
   opts: {
     sessionId: string;
     token: string;
@@ -109,7 +109,7 @@ export async function updatePresentDeck(
     socketState?: SocketState;
   }
 ): Promise<PresentUpdateResult> {
-  const { data: row, error } = await supabase
+  const { data: row, error } = await db
     .from("sessions")
     .select("id, local, pdf_path, filename, current_slide, controller_token")
     .eq("id", opts.sessionId)
@@ -141,14 +141,14 @@ export async function updatePresentDeck(
     // Handoff may already be complete (the browser cleared the server copy),
     // in which case restage under a fresh path — the link revives with the new deck.
     const pdfPath = row.pdf_path || `handoff/${nanoid(32)}.pdf`;
-    const { error: uploadError } = await supabase.storage
+    const { error: uploadError } = await db.storage
       .from("presentations")
       .upload(pdfPath, opts.buffer, { contentType: "application/pdf", upsert: true });
     if (uploadError) {
       console.error("Failed to stage updated PDF:", uploadError);
       return { ok: false, status: 500, error: "Failed to upload PDF" };
     }
-    const { error: updateError } = await supabase
+    const { error: updateError } = await db
       .from("sessions")
       .update({ pdf_path: pdfPath, total_slides: totalSlides, current_slide: clampedSlide, filename })
       .eq("id", row.id);
@@ -162,7 +162,7 @@ export async function updatePresentDeck(
   if (!row.pdf_path) {
     return { ok: false, status: 400, error: "This presentation's PDF is not hosted on the server" };
   }
-  const replaced = await replaceHostedPdf(supabase, row, { buffer: opts.buffer, totalSlides, filename: rawName ? filename : undefined });
+  const replaced = await replaceHostedPdf(db, row, { buffer: opts.buffer, totalSlides, filename: rawName ? filename : undefined });
   if (!replaced.ok) return replaced;
 
   // Everyone in the room reloads the new bytes live, as with any other replacement.

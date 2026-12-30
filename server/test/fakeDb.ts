@@ -1,7 +1,9 @@
-// A minimal in-memory stand-in for the Supabase client, implementing only the
-// query-builder surface that app.ts / socket/ actually use. Cast to
-// SupabaseClient at the call site (createApp/registerSocketHandlers) — it is
+// A minimal in-memory stand-in for the database client (local/sqlClient.ts),
+// implementing only the query-builder surface that app.ts / socket/ actually use.
+// Cast to Db at the call site (createApp/registerSocketHandlers) — it is
 // structurally compatible for the methods exercised, not the full type.
+
+import type { Accounts } from "../auth.js";
 
 export interface SessionRow {
   id: string;
@@ -113,11 +115,11 @@ class Query<T = unknown> implements PromiseLike<T> {
   }
 }
 
-export class FakeSupabase {
+export class FakeDb {
   rows: SessionRow[];
   /** Files listed for deletion: the one table that isn't `rows`. */
   staleFiles: SessionRow[] = [];
-  // token -> user id, for auth.getUser
+  // token -> user id, for accounts
   private tokens = new Map<string, string>();
   uploaded = new Map<string, Buffer>();
 
@@ -173,12 +175,16 @@ export class FakeSupabase {
     }),
   };
 
-  auth = {
-    getUser: async (token: string) => {
-      const userId = this.tokens.get(token);
-      return userId
-        ? { data: { user: { id: userId } }, error: null }
-        : { data: { user: null }, error: { message: "invalid token" } };
+  /** Accounts as the routes see them: a request is signed in by the token it
+   *  carries (see addToken) in place of a real cookie. */
+  accounts: Accounts = {
+    handler: (_req, res) => void res.status(404).end(),
+    userOf: async (req) => {
+      const id = this.tokens.get(req.get("authorization")?.replace("Bearer ", "") ?? "");
+      return id ? { id, email: `${id}@example.com` } : null;
     },
+    createToken: async (id) => id,
+    github: true,
+    signUp: true,
   };
 }

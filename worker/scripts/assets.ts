@@ -11,8 +11,6 @@ const out = path.join(root, "worker/dist");
 execFileSync("npm", ["run", "build"], {
   cwd: path.join(root, "client"),
   stdio: "inherit",
-  // No accounts yet, whatever client/.env says: empty hides the login UI.
-  env: { ...process.env, VITE_SUPABASE_URL: "", VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: "" },
 });
 
 fs.rmSync(out, { recursive: true, force: true });

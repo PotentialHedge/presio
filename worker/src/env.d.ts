@@ -30,7 +30,9 @@ declare module "cloudflare:workers" {
     head(key: string): Promise<R2Object | null>;
     delete(keys: string[]): Promise<void>;
   }
+  export function waitUntil(work: Promise<unknown>): void;
   export const env: {
+    EMAIL: { send(mail: { from: { name: string; email: string }; to: string; subject: string; text: string; html: string }): Promise<unknown> };
     ASSETS: { fetch(request: Request | string): Promise<Response> };
     DB: D1Database;
     FILES: R2Bucket;

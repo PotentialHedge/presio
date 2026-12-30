@@ -1,18 +1,18 @@
 // Standalone harness for the Playwright E2E suite. Lives under server/ so Node
 // resolves express/socket.io from server/node_modules. Boots the real Express
-// app (createApp) and socket handlers wired to an in-memory FakeSupabase, serves
+// app (createApp) and socket handlers wired to an in-memory FakeDb, serves
 // the built client from client/dist, and serves the example PDF so the viewer
-// can actually render slides. No real Supabase project required.
+// can actually render slides. No real database required.
 import http from "http";
 import path from "path";
 import express from "express";
 import { fileURLToPath } from "url";
 import { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
-import { FakeSupabase } from "./test/fakeSupabase.js";
+import { FakeDb } from "./test/fakeDb.js";
 import { PORT, SESSION_ID, CONTROLLER_TOKEN, TOTAL_SLIDES } from "../e2e/constants.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,11 +56,11 @@ const sessionRow = (id: string, deck: "example" | "links" = "example") => ({
   expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 });
 
-const fake = new FakeSupabase([sessionRow(SESSION_ID)]);
+const fake = new FakeDb([sessionRow(SESSION_ID)]);
 
 const io = new Server();
 const socketState = createSocketState();
-const inner = createApp({ supabase: fake as unknown as SupabaseClient, io, socketState, site: nodeSite });
+const inner = createApp({ db: fake as unknown as Db, accounts: fake.accounts, io, socketState, site: nodeSite });
 
 // Wrap createApp so the example PDF route is matched before its catch-all.
 // Given a root, sendFile doesn't mind a checkout under a dot-directory.
@@ -91,7 +91,7 @@ app.use(inner);
 
 const server = http.createServer(app);
 io.attach(server);
-registerSocketHandlers(io, fake as unknown as SupabaseClient, socketState);
+registerSocketHandlers(io, fake as unknown as Db, socketState);
 
 server.listen(port, () => {
   console.log(`E2E harness on http://localhost:${port}`);

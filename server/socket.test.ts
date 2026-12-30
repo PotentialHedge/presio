@@ -2,13 +2,13 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import http from "http";
 import { Server } from "socket.io";
 import { io as ioClient, type Socket } from "socket.io-client";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
-import { FakeSupabase } from "./test/fakeSupabase.js";
+import { FakeDb } from "./test/fakeDb.js";
 
 let server: http.Server;
 let io: Server;
-let fake: FakeSupabase;
+let fake: FakeDb;
 let url: string;
 const clients: Socket[] = [];
 
@@ -23,9 +23,9 @@ const SESSION = {
 beforeAll(async () => {
   server = http.createServer();
   io = new Server(server);
-  fake = new FakeSupabase([SESSION]);
+  fake = new FakeDb([SESSION]);
   // The handlers read `fake.rows` live, so reseeding in beforeEach is reflected.
-  registerSocketHandlers(io, fake as unknown as SupabaseClient, createSocketState());
+  registerSocketHandlers(io, fake as unknown as Db, createSocketState());
   await new Promise<void>((r) => server.listen(0, r));
   const addr = server.address();
   if (addr && typeof addr === "object") url = `http://localhost:${addr.port}`;

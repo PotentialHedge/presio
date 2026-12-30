@@ -36,7 +36,7 @@ export interface HistoryCommit {
   op: unknown;
 }
 
-/** The part of a Storage bucket this uses (Supabase's, or server/local's). */
+/** The part of a file store this uses (local/sqlClient.ts's Bucket). */
 export interface HistoryBucket {
   upload(path: string, body: Buffer, opts?: { contentType?: string; upsert?: boolean }): Promise<{ error: { message: string } | null }>;
   download(path: string): Promise<{ data: Blob | null; error: { message: string } | null }>;
