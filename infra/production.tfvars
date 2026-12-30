@@ -1,5 +1,4 @@
-# What becomes production. Until the cutover it answers on test addresses only;
-# add one here and in worker/wrangler.jsonc (PUBLIC_BASE_URLS).
+# Production. The host names are in worker/wrangler.jsonc (PUBLIC_BASE_URLS) too.
 environment  = "production"
 state_bucket = "presio-tofu-state"
 worker_name  = "presio"
@@ -9,4 +8,10 @@ hosts = {
   "next.presio.xyz"    = "presio.xyz"
   "staging.presio.xyz" = "presio.xyz"
   "staging.presio.ch"  = "presio.ch"
+}
+
+# Their records still point at the old server: without these routes, it answers.
+routed_hosts = {
+  "presio.ch"  = "presio.ch"
+  "presio.xyz" = "presio.xyz"
 }

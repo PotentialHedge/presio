@@ -1,5 +1,5 @@
 {
-  // The Worker behind next.presio.xyz and staging.presio.xyz. Its shell, route and DNS record are
+  // The Worker behind presio.ch and presio.xyz. Its shell, route and DNS record are
   // OpenTofu's (infra/); Wrangler deploys code, static files and settings.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "presio",
@@ -56,8 +56,8 @@
   "version_metadata": { "binding": "VERSION" },
   "vars": {
     "NODE_ENV": "production",
-    "PUBLIC_BASE_URLS": "https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
-    "PRESIO_TEST_SITE": "true",
+    // The first is the one search engines are pointed to.
+    "PUBLIC_BASE_URLS": "https://presio.ch,https://presio.xyz,https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
     "BACKUP_CRON": "41 3 * * *",
     // Live sessions stay in the EU, like the database and the files.
     "ROOMS_JURISDICTION": "eu",

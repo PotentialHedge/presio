@@ -4,5 +4,5 @@ function meta(name: string): string | undefined {
   return document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
 }
 
-/** A public test version (next.presio.xyz), which the home page says it is. */
+/** A public test version (a pull request preview), which the home page says it is. */
 export const testSite = meta("presio-test-site") === "true";

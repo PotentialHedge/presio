@@ -3,8 +3,8 @@
 The Express app from `server/`, run by a Worker. `src/index.ts` stands where
 `server/index.ts` does on Node.
 
-It is deployed at [next.presio.xyz](https://next.presio.xyz) as a test version, which
-staging.presio.xyz and staging.presio.ch show too.
+It runs [presio.ch](https://presio.ch) and [presio.xyz](https://presio.xyz).
+next.presio.xyz, staging.presio.xyz and staging.presio.ch show the same.
 
 | | |
 |---|---|

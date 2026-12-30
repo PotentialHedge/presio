@@ -1,7 +1,7 @@
 name: Deploy to Cloudflare
 
 # Every commit on main that passes the suite goes to the Worker behind
-# next.presio.xyz and staging.presio.xyz (worker/README.md). To go back, revert
+# presio.ch and presio.xyz (worker/README.md). To go back, revert
 # on main, or roll back at once with `npx wrangler rollback` in worker/.
 #
 # The `next` environment holds CLOUDFLARE_API_TOKEN, which can edit that one
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: next
-      url: https://next.presio.xyz
+      url: https://presio.ch
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
