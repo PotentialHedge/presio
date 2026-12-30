@@ -7,11 +7,11 @@ import type { Db } from "../../local/sqlClient.js";
 import { nanoid } from "nanoid";
 import { isValidHttpsUrl, isValidTotalSlides } from "../../validation.js";
 import { currentUser, hasAccounts } from "../../auth.js";
-import { countDeckPages } from "../../lib/pdfDoc.js";
-import { discardDeckFile, keepDeckFile, storeDeckFile } from "../../lib/deckFiles.js";
+import { discardDeckFile, keepDeckFile, retireDeckFile } from "../../lib/deckFiles.js";
+import { offerUpload, receivedDeck } from "../../lib/receiveDeck.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { generatePassphrase, insertSession, ownedExpiry } from "../../lib/sessionRows.js";
-import { deckTitle, isPdfUpload, singleField, uploadField } from "../../lib/upload.js";
+import { deckForm, deckTitle, singleField } from "../../lib/upload.js";
 import type { RouteDeps } from "./index.js";
 
 // How many synced presentations a single user may have live at once. Sessions
@@ -71,6 +71,20 @@ function currentSlideField(value: unknown, totalSlides: number): number | null {
   return Number.isFinite(slide) && slide >= 1 ? Math.min(slide, totalSlides) : null;
 }
 
+/**
+ * Whether this request may share a deck: whose it will be (nobody's, on a server
+ * without accounts), or null after answering why not.
+ */
+async function mayShare(db: Db, req: express.Request, res: express.Response, exceptId?: string): Promise<{ userId: string | null } | null> {
+  if (!hasAccounts(req)) return { userId: null };
+  const user = await currentUser(req);
+  if (!user) {
+    res.status(401).json({ error: "Authentication required" });
+    return null;
+  }
+  return (await hasRoom(db, res, user.id, exceptId)) ? { userId: user.id } : null;
+}
+
 export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
   /**
    * GET /api/sessions/mine — the signed-in account's live synced presentations,
@@ -115,6 +129,13 @@ export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
     );
   });
 
+  // The upload for sharing a deck (lib/receiveDeck.ts), refused before it is sent.
+  // `session` is the code it has already, for a claim.
+  app.post("/api/uploads", async (req, res) => {
+    const { session } = req.body ?? {};
+    if (await mayShare(db, req, res, typeof session === "string" ? session : undefined)) await offerUpload(db, res);
+  });
+
   // Share a presentation that until now existed only in the presenter's
   // browser: the PDF is uploaded and its session row is created here — which is
   // where the join code is minted, by insertSession's collision-retrying insert.
@@ -124,26 +145,10 @@ export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
   // A deck imported in the browser has no row to claim (that's what lets the
   // import work with no connection at all); a deck staged by POST /api/present
   // does, keeps its code, and still goes through claim.
-  app.post("/api/sessions", uploadField("pdf"), async (req, res) => {
-    // Hosted mode ties a synced presentation to the logged-in owner and caps
-    // how many they may have live. Local/offline mode has no accounts: the
-    // controller token handed back below is the only credential there is.
-    let userId: string | null = null;
-    if (hasAccounts(req)) {
-      const user = await currentUser(req);
-      if (!user) {
-        res.status(401).json({ error: "Authentication required" });
-        return;
-      }
-      userId = user.id;
-      if (!(await hasRoom(db, res, userId))) return;
-    }
-
-    const file = req.file;
-    if (!isPdfUpload(file)) {
-      res.status(400).json({ error: "A PDF file is required" });
-      return;
-    }
+  app.post("/api/sessions", deckForm, async (req, res) => {
+    const sharer = await mayShare(db, req, res);
+    if (!sharer) return;
+    const { userId } = sharer;
 
     const rawName = singleField(req.body.filename);
     if (rawName === null) {
@@ -152,62 +157,40 @@ export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
     }
     const filename = deckTitle(rawName) || "Presentation";
 
-    const pages = await countDeckPages(file.buffer);
-    if (!pages.ok) {
-      res.status(pages.status).json({ error: pages.error });
+    const deck = await receivedDeck(db, req);
+    if (!deck.ok) {
+      res.status(deck.status).json({ error: deck.error });
       return;
     }
-    const { totalSlides } = pages;
+    const { totalSlides, path: pdfPath } = deck;
 
-    // The row is inserted before the upload because the code it reserves is
-    // part of the file's path. It starts as a local placeholder, so a failed
-    // upload can never leave a synced row pointing at a PDF that isn't there.
+    const currentSlide = currentSlideField(req.body.current_slide, totalSlides);
     const controllerToken = nanoid(24);
     const id = await insertSession(db, {
-      pdf_path: "",
+      pdf_path: pdfPath,
       filename,
       total_slides: totalSlides,
+      // Where the presenter was: a local deck's slide changes never came here.
+      current_slide: currentSlide ?? 1,
       controller_token: controllerToken,
       // Minted on first need instead (POST /api/sessions/:id/passphrase):
       // most decks are never co-presented.
       passphrase: "",
-      local: true,
+      local: false,
       user_id: userId,
       // A shared deck should outlive the default 24h anonymous expiry so it
       // doesn't vanish mid-session — same TTL a claim grants.
       expires_at: ownedExpiry(),
     });
     if (!id) {
+      await discardDeckFile(db, pdfPath);
       res.status(500).json({ error: "Failed to create session" });
       return;
     }
 
-    const pdfPath = await storeDeckFile(db, id, file.buffer);
-    const discard = async () => {
-      await db.from("sessions").update({ status: "expired" }).eq("id", id);
-      if (pdfPath) await discardDeckFile(db, pdfPath);
-    };
-    if (!pdfPath) {
-      await db.from("sessions").update({ status: "expired" }).eq("id", id);
-      res.status(500).json({ error: "Failed to upload PDF" });
-      return;
-    }
-
-    // Preserve the presenter's position: a local deck's slide changes were
-    // never persisted server-side, so this is the first the row hears of it.
-    const currentSlide = currentSlideField(req.body.current_slide, totalSlides);
-    const { error: updateError } = await db
-      .from("sessions")
-      .update({ local: false, pdf_path: pdfPath, ...(currentSlide ? { current_slide: currentSlide } : {}) })
-      .eq("id", id);
-    if (updateError) {
-      await discard();
-      res.status(500).json({ error: "Failed to update session" });
-      return;
-    }
-
     if (userId && (await overshot(db, userId))) {
-      await discard();
+      await db.from("sessions").update({ status: "expired" }).eq("id", id);
+      await discardDeckFile(db, pdfPath);
       res.status(403).json({ error: CAP_REACHED, code: "cap_reached" });
       return;
     }
@@ -260,36 +243,18 @@ export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
 
   // Turn a local session into a synced one: upload the PDF (kept in the client's
   // IndexedDB until now) and attach the authenticated owner.
-  app.post("/api/sessions/:id/claim", uploadField("pdf"), async (req, res) => {
-    // Local/offline mode has no auth provider, so a synced (server-hosted)
-    // presentation can't have a logged-in owner. Authorize the claim with the
-    // controller token the presenter's browser already holds (same model as
-    // the delete route) and skip the per-user quota, which only exists to cap
-    // storage on the shared hosted service.
-    let userId: string | null = null;
-    if (!hasAccounts(req)) {
-      if (!(await loadControlledSession(db, req, res, "controller_token", { activeOnly: false }))) return;
-    } else {
-      const user = await currentUser(req);
-      if (!user) {
-        res.status(401).json({ error: "Authentication required" });
-        return;
-      }
-      userId = user.id;
-      // The session being claimed is left out, so a re-claim of the same code
-      // is a no-op.
-      if (!(await hasRoom(db, res, userId, String(req.params.id)))) return;
-    }
-
-    const file = req.file;
-    if (!isPdfUpload(file)) {
-      res.status(400).json({ error: "A PDF file is required" });
-      return;
-    }
+  app.post("/api/sessions/:id/claim", deckForm, async (req, res) => {
+    // Without accounts, only the browser that holds the controller token may.
+    if (!hasAccounts(req) && !(await loadControlledSession(db, req, res, "controller_token", { activeOnly: false }))) return;
+    // The session being claimed is left out, so a re-claim of the same code is a
+    // no-op.
+    const sharer = await mayShare(db, req, res, String(req.params.id));
+    if (!sharer) return;
+    const { userId } = sharer;
 
     const { data: row, error: rowError } = await db
       .from("sessions")
-      .select("id, local, controller_token, passphrase")
+      .select("id, local, pdf_path, controller_token, passphrase")
       .eq("id", req.params.id)
       .single();
     if (rowError || !row) {
@@ -301,22 +266,18 @@ export function registerSyncRoutes(app: express.Express, { db }: RouteDeps) {
       return;
     }
 
-    const pages = await countDeckPages(file.buffer);
-    if (!pages.ok) {
-      res.status(pages.status).json({ error: pages.error });
+    const deck = await receivedDeck(db, req);
+    if (!deck.ok) {
+      res.status(deck.status).json({ error: deck.error });
       return;
     }
-    const { totalSlides } = pages;
-
-    const pdfPath = await storeDeckFile(db, row.id, file.buffer);
-    if (!pdfPath) {
-      res.status(500).json({ error: "Failed to upload PDF" });
-      return;
-    }
+    const { totalSlides, path: pdfPath } = deck;
 
     // Preserve the presenter's current position if provided (a local session's
     // slide changes were never persisted server-side).
     const currentSlide = currentSlideField(req.body.current_slide, totalSlides);
+    // Still staged for a browser that never picked it up.
+    if (row.pdf_path) await retireDeckFile(db, row.id, row.pdf_path);
     const { error: updateError } = await db
       .from("sessions")
       .update({

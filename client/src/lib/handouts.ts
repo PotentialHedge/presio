@@ -6,6 +6,8 @@
 // update or delete it. An upload carries on with the dialog closed: its
 // progress is kept here, per deck, not in the dialog.
 
+import { RequestError } from "@/lib/request";
+import { sendDeck } from "@/lib/uploadDeck";
 import { authEnabled } from "@/lib/authMode";
 import { handoutKey, lsGet, lsRemove, lsSet } from "@/lib/storage";
 import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
@@ -91,46 +93,36 @@ async function failure(res: Response, fallback: string): Promise<Error> {
   return new Error(typeof body.error === "string" ? body.error : fallback);
 }
 
-function form(bytes: Uint8Array, filename: string, plugins: HandoutPlugins): FormData {
-  if (bytes.byteLength > MAX_PDF_BYTES) throw new Error(`This PDF is over the ${MAX_PDF_MB} MB upload limit`);
-  const f = new FormData();
-  f.append("pdf", new Blob([bytes.slice()], { type: "application/pdf" }), `${filename || "presentation"}.pdf`);
-  f.append("filename", filename);
-  f.append("plugins", JSON.stringify(plugins));
-  return f;
-}
-
 /** Make a handout of this deck, or (when this browser has one for it) put
  *  this version of the deck behind the same link. */
 async function upload(
   deckId: string,
-  deck: { bytes: Uint8Array; filename: string },
+  deck: { bytes: Uint8Array; filename: string; totalSlides: number },
   plugins: HandoutPlugins,
 ): Promise<HandoutRecord> {
   const fingerprint = (await handoutFingerprint(deck.bytes, plugins)) ?? undefined;
+  if (deck.bytes.byteLength > MAX_PDF_BYTES) throw new Error(`This PDF is over the ${MAX_PDF_MB} MB upload limit`);
+  const pdf = new Blob([deck.bytes.slice()], { type: "application/pdf" });
+  const details = { total_slides: deck.totalSlides, filename: deck.filename, plugins };
   const existing = handoutRecord(deckId);
   if (existing) {
-    const res = await fetch(`/api/handouts/${existing.id}/pdf`, {
-      method: "POST",
-      headers: ownerHeaders(existing.ownerToken),
-      body: form(deck.bytes, deck.filename, plugins),
-    });
-    // Gone (expired, or deleted elsewhere): make a new one instead.
-    if (res.status !== 404) {
-      if (!res.ok) throw await failure(res, "Couldn't update the handout");
-      const { expiresAt } = await res.json();
-      const record = { ...existing, expiresAt, fingerprint };
+    const at = `/api/handouts/${existing.id}`;
+    try {
+      const { expiresAt } = await sendDeck({ offer: `${at}/uploads`, use: `${at}/pdf` }, pdf, details, {
+        headers: ownerHeaders(existing.ownerToken),
+        failed: "Couldn't update the handout",
+      });
+      const record = { ...existing, expiresAt: String(expiresAt), fingerprint };
       lsSet(handoutKey(deckId), record);
       return record;
+    } catch (e) {
+      // Gone (expired, or deleted elsewhere): make a new one instead.
+      if (!(e instanceof RequestError) || e.status !== 404) throw e;
+      lsRemove(handoutKey(deckId));
     }
-    lsRemove(handoutKey(deckId));
   }
-  const res = await fetch("/api/handouts", {
-    method: "POST",
-    body: form(deck.bytes, deck.filename, plugins),
-  });
-  if (!res.ok) throw await failure(res, "Couldn't create the handout");
-  const { id, ownerToken, expiresAt } = await res.json();
+  const made = await sendDeck({ offer: "/api/handouts/uploads", use: "/api/handouts" }, pdf, details, { failed: "Couldn't create the handout" });
+  const { id, ownerToken, expiresAt } = made as Record<string, string>;
   const record: HandoutRecord = { id, ownerToken, expiresAt, fingerprint };
   lsSet(handoutKey(deckId), record);
   return record;
@@ -184,7 +176,7 @@ export function subscribeHandouts(listener: () => void): () => void {
 }
 
 /** Make or update this deck's handout; runs on with the dialog closed. */
-export async function publishHandout(deckId: string, deck: { bytes: Uint8Array; filename: string }, plugins: HandoutPlugins) {
+export async function publishHandout(deckId: string, deck: { bytes: Uint8Array; filename: string; totalSlides: number }, plugins: HandoutPlugins) {
   if (handoutState(deckId).busy) return;
   const had = !!handoutState(deckId).record;
   setState(deckId, { busy: "publish", error: "", updated: false });

@@ -14,6 +14,7 @@ import { useDeckRecovery } from "@/hooks/useDeckRecovery";
 import { useSessionSuccessor } from "@/hooks/useSessionSuccessor";
 import { useCodeSuggestion } from "@/hooks/useCodeSuggestion";
 import { DeckLoadTimer } from "@/lib/deckLoadMetrics";
+import { sendDeck } from "@/lib/uploadDeck";
 import { endSession } from "@/lib/utils";
 import { idbGet, idbPut, idbDelete } from "@/lib/localStore";
 import { isLocalDeckId } from "@/lib/localId";
@@ -872,15 +873,12 @@ export default function Presentation() {
       } else {
         // Synced deck: re-upload to its server copy.
         const authHeaders = await pdfWriteAuth();
-        const form = new FormData();
-        form.append("pdf", blob, `${filename || "presentation"}.pdf`);
-        const res = await fetch(`/api/sessions/${id}/pdf`, {
-          method: "POST",
-          headers: authHeaders,
-          body: form,
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Failed to save the deck");
+        const body = await sendDeck(
+          { offer: `/api/sessions/${id}/uploads`, use: `/api/sessions/${id}/pdf` },
+          blob,
+          { total_slides: doc.numPages },
+          { headers: authHeaders, failed: "Failed to save the deck" }
+        );
         // Where the saved version is, when that's a new address.
         if (typeof body.pdfUrl === "string" && body.pdfUrl) moveDeck(body.pdfUrl);
       }
@@ -899,7 +897,7 @@ export default function Presentation() {
         setPdfUrl(url);
       }
     },
-    [pdf, local, id, filename, pdfWriteAuth, plugins.host, moveDeck]
+    [pdf, local, id, pdfWriteAuth, plugins.host, moveDeck]
   );
   useEffect(() => {
     plugins.host.setDeckWriter(role === "controller" ? saveDeck : null);
@@ -929,18 +927,12 @@ export default function Presentation() {
         await applyDeckUpdate({ filename, totalSlides });
       } else {
         const authHeaders = await pdfWriteAuth();
-        const form = new FormData();
-        form.append("pdf", blob, `${filename}.pdf`);
-        form.append("filename", filename);
-        const res = await fetch(`/api/sessions/${id}/pdf`, {
-          method: "POST",
-          headers: authHeaders,
-          body: form,
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(body.error || "Failed to replace the PDF");
-        }
+        const body = await sendDeck(
+          { offer: `/api/sessions/${id}/uploads`, use: `/api/sessions/${id}/pdf` },
+          blob,
+          { total_slides: totalSlides, filename },
+          { headers: authHeaders, failed: "Failed to replace the PDF" }
+        );
         // Swap the new deck in from this reply rather than waiting for the
         // server's `deck_updated` broadcast to come back around to us. That
         // broadcast is what moves the viewers, and it usually moves this

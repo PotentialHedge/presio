@@ -1,9 +1,11 @@
+import { Readable } from "node:stream";
 import express from "express";
 import cors from "cors";
 import type { Db } from "./local/sqlClient.js";
 import { currentUser, type Accounts } from "./auth.js";
 import { getAllowedOrigins, securityHeaders } from "./security.js";
 import { canonicalBaseUrl, originPair } from "./lib/baseUrl.js";
+import { receiveUpload } from "./lib/receiveDeck.js";
 import type { Site } from "./lib/site.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSessionRoutes } from "./routes/sessions/index.js";
@@ -104,6 +106,15 @@ export function createApp({ db, accounts, live, site }: AppDeps): express.Expres
       res.json({ token: await accounts.createToken(user.id) });
     });
   }
+
+  // The same: a deck from the page, streamed to storage (lib/receiveDeck.ts). A
+  // Worker answers these itself, before Express.
+  app.put("/api/uploads/:id", async (req, res) => {
+    const { status, error } = await receiveUpload(db, req.params.id, Readable.toWeb(req) as ReadableStream<Uint8Array>, req.get("content-length"));
+    // Whatever wasn't read would otherwise be taken for the next request.
+    if (error) res.setHeader("Connection", "close");
+    res.status(status).json(error ? { error } : { ok: true });
+  });
 
   // The MCP tools (present_pdf / check_pdf) take the PDF base64-encoded inside
   // the JSON-RPC body, so /mcp needs room for MAX_MCP_PDF_BYTES — base64

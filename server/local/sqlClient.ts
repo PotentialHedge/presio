@@ -11,6 +11,8 @@ export interface Bucket {
     data: Buffer,
     opts?: { contentType?: string; upsert?: boolean },
   ): Promise<{ data: { path: string } | null; error: { message: string } | null }>;
+  /** The same from a stream of `size` bytes, without holding them in memory. */
+  uploadStream(objectPath: string, data: ReadableStream<Uint8Array>, size: number): Promise<{ error: { message: string; cause?: unknown } | null }>;
   download(objectPath: string): Promise<{ data: Blob | null; error: { message: string } | null }>;
   remove(objectPaths: string[]): Promise<{ data: null; error: { message: string } | null }>;
   getPublicUrl(objectPath: string): { data: { publicUrl: string } };

@@ -5,12 +5,12 @@
 import type express from "express";
 import { isValidTotalSlides } from "../../validation.js";
 import { fetchRemotePdfMeta } from "../../lib/remotePdf.js";
-import { countDeckPages } from "../../lib/pdfDoc.js";
+import { offerUpload, receivedDeck } from "../../lib/receiveDeck.js";
 import { clampSlide, replaceHostedPdf } from "../../lib/hostedDeck.js";
 import { deckUrl } from "../../lib/deckFiles.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { likelyIntendedCode } from "../../lib/codeTypos.js";
-import { deckTitle, isPdfUpload, uploadField } from "../../lib/upload.js";
+import { deckForm, deckTitle } from "../../lib/upload.js";
 import type { RouteDeps } from "./index.js";
 
 /** How long after an ended session's start a new one still counts as its continuation. */
@@ -31,33 +31,37 @@ export function registerDeckRoutes(app: express.Express, { db, live }: RouteDeps
   // Authorized either by the controller token — the same model as ending a
   // session, so an anonymous presenter (and later agents/CLIs) can rewrite
   // the deck they control — or, in hosted mode, by the logged-in owner.
-  app.post("/api/sessions/:id/pdf", uploadField("pdf"), async (req, res) => {
-    const file = req.file;
-    if (!isPdfUpload(file)) {
-      res.status(400).json({ error: "A PDF file is required" });
-      return;
-    }
-
+  const loadHosted = async (req: express.Request, res: express.Response) => {
     const row = await loadControlledSession(
       db, req, res,
       "id, local, pdf_path, pdf_url, user_id, controller_token, filename, current_slide",
-      { owner: true, activeOnly: false },
+      { owner: true },
     );
-    if (!row) return;
+    if (!row) return null;
     if (row.local || !row.pdf_path) {
       res.status(400).json({ error: "This presentation's PDF is not hosted on the server" });
-      return;
+      return null;
     }
+    return row;
+  };
 
-    const pages = await countDeckPages(file.buffer);
-    if (!pages.ok) {
-      res.status(pages.status).json({ error: pages.error });
+  // The upload for it (lib/receiveDeck.ts).
+  app.post("/api/sessions/:id/uploads", async (req, res) => {
+    if (await loadHosted(req, res)) await offerUpload(db, res);
+  });
+
+  app.post("/api/sessions/:id/pdf", deckForm, async (req, res) => {
+    const row = await loadHosted(req, res);
+    if (!row) return;
+    const deck = await receivedDeck(db, req);
+    if (!deck.ok) {
+      res.status(deck.status).json({ error: deck.error });
       return;
     }
-    const { totalSlides } = pages;
+    const { totalSlides, path } = deck;
     const filename = deckTitle(typeof req.body.filename === "string" ? req.body.filename : "");
 
-    const result = await replaceHostedPdf(db, row, { buffer: file.buffer, totalSlides, filename });
+    const result = await replaceHostedPdf(db, row, { path, totalSlides, filename });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;

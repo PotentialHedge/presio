@@ -1,8 +1,11 @@
-// The decks and handouts in R2, at /files/. Answered before Express, which on
-// Workers drops the Content-Length that pdf.js needs to load slides by range.
+// Decks and handouts on their way out of R2, at /files/, and into it. Both before
+// Express, which on Workers drops the Content-Length that pdf.js needs to load slides
+// by range, and would hold an upload in memory.
 
 import { env } from "cloudflare:workers";
+import { receiveUpload, uploadIn } from "../../server/lib/receiveDeck.js";
 import { FILE_CACHE, isPublicFile } from "../../server/lib/site.js";
+import { storage } from "./storage.js";
 
 const PREFIX = "/files/";
 
@@ -46,4 +49,12 @@ export async function serveFile(request: Request): Promise<Response | null> {
   headers.set("Content-Length", String(length));
   if (partial) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
   return new Response(file.body, { status: partial ? 206 : 200, headers });
+}
+
+/** Streams a deck from the page to R2, or null when the request isn't one. */
+export async function takeUpload(request: Request): Promise<Response | null> {
+  const id = request.method === "PUT" ? uploadIn(new URL(request.url).pathname) : null;
+  if (!id) return null;
+  const { status, error } = await receiveUpload(storage, id, request.body, request.headers.get("Content-Length"));
+  return Response.json(error ? { error } : { ok: true }, { status });
 }

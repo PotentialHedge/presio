@@ -7,7 +7,6 @@ import { openPdf, closePdf, readAttachments } from "../lib/pdfDoc.js";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { canonicalBaseUrl } from "../lib/baseUrl.js";
 import { isPdfUpload, uploadField } from "../lib/upload.js";
-import { MAX_AGENT_PDF_BYTES } from "../../shared/limits.js";
 import { unusualAttachmentWarning } from "../../shared/attachments.js";
 import {
   binaryIssues,
@@ -149,7 +148,7 @@ export function registerCheckRoute(app: express.Express) {
    * Example:
    *   curl -s -F file=@deck.pdf https://presio.ch/api/check | jq .
    */
-  app.post("/api/check", uploadField("file", MAX_AGENT_PDF_BYTES), async (req, res) => {
+  app.post("/api/check", uploadField("file"), async (req, res) => {
     const file = req.file;
     if (!file) {
       res.status(400).json({ error: 'Missing "file" field (multipart/form-data)' });

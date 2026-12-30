@@ -3,7 +3,7 @@
 
 import type express from "express";
 import multer from "multer";
-import { MAX_PDF_BYTES } from "../validation.js";
+import { MAX_AGENT_PDF_BYTES } from "../../shared/limits.js";
 
 /**
  * One uploaded file in `field`, of up to `maxBytes`, with multer's failures answered.
@@ -15,7 +15,7 @@ import { MAX_PDF_BYTES } from "../validation.js";
  * the Blob it was streaming couldn't be read — which is the uploader's
  * problem to retry, not a server fault. Answer 400 with a usable message.
  */
-export function uploadField(field: string, maxBytes = MAX_PDF_BYTES): express.RequestHandler {
+export function uploadField(field: string, maxBytes = MAX_AGENT_PDF_BYTES): express.RequestHandler {
   const handler = multer({ storage: multer.memoryStorage(), defParamCharset: "utf8", limits: { fileSize: maxBytes } }).single(field);
   return (req, res, next) =>
     handler(req, res, (err: unknown) => {
@@ -31,6 +31,9 @@ export function uploadField(field: string, maxBytes = MAX_PDF_BYTES): express.Re
       });
     });
 }
+
+/** For routes that take a deck: reads its form, if that is how it comes. */
+export const deckForm = uploadField("pdf");
 
 /** Whether an uploaded file is a PDF, by its type or (for a lax client) its name. */
 export function isPdfUpload(file: Express.Multer.File | undefined, { byName = false } = {}): file is Express.Multer.File {
