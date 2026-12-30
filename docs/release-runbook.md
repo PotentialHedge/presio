@@ -38,14 +38,3 @@ builds and publishes the image. Releasing is that one merge.
 
 Every push to `main` that passes the tests is deployed to next.presio.xyz
 (`.github/workflows/deploy-worker.yml`). See `worker/README.md`.
-
-## Known issue
-
-Builds on the deploy host currently fail at `apk add` — `dl-cdn.alpinelinux.org`
-does not resolve from there, while `registry.npmjs.org` does, in the same
-build. This affects PR previews; releases build
-on GitHub runners and may be unaffected. Previous previews passed because the
-`apk` layer was served from the host's build cache. If it does not clear on its
-own, moving `deploy/Dockerfile` to `node:20-slim` removes the dependency
-entirely — `better-sqlite3` ships glibc prebuilds, so no toolchain and no `apk`
-would be needed at all.

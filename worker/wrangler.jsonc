@@ -27,6 +27,8 @@
       "binding": "DB",
       "database_name": "presio",
       "database_id": "a1d55525-c953-44ad-b1ba-8f42f242ff87",
+      // The one below, for `wrangler d1 migrations apply --preview`.
+      "preview_database_id": "1aaeec7b-f210-4702-99e6-d0ed303f43f9",
       "migrations_dir": "../server/migrations"
     }
   ],
@@ -38,5 +40,18 @@
     "NODE_ENV": "production",
     "PUBLIC_BASE_URLS": "https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
     "PRESIO_TEST_SITE": "true"
+  },
+  // What a pull request's Preview gets instead of the above (scripts/preview.ts):
+  // infra/previews.tf's resources, and the address it is reached at.
+  "previews": {
+    "d1_databases": [
+      { "binding": "DB", "database_name": "presio-preview", "database_id": "1aaeec7b-f210-4702-99e6-d0ed303f43f9" }
+    ],
+    "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-preview-files", "jurisdiction": "eu" }],
+    "version_metadata": { "binding": "VERSION" },
+    "vars": {
+      "NODE_ENV": "production",
+      "PRESIO_TEST_SITE": "true"
+    }
   }
 }

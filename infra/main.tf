@@ -42,7 +42,7 @@ output "database_id" {
 }
 
 data "cloudflare_zone" "host" {
-  for_each = toset(values(var.hosts))
+  for_each = toset(concat(values(var.hosts), [var.mail_domain]))
   filter = {
     name    = each.value
     account = { id = var.account_id }
@@ -67,4 +67,15 @@ resource "cloudflare_workers_route" "host" {
   zone_id  = data.cloudflare_zone.host[each.value].zone_id
   pattern  = "${each.key}/*"
   script   = cloudflare_worker.app.name
+}
+
+output "preview_database_id" {
+  value = cloudflare_d1_database.preview.id
+}
+
+# Lets the Worker send mail from this domain. Cloudflare adds the records it needs
+# under cf-bounce.<domain>, so another sender on the same domain keeps working.
+resource "cloudflare_email_sending_subdomain" "mail" {
+  zone_id = data.cloudflare_zone.host[var.mail_domain].zone_id
+  name    = var.mail_domain
 }

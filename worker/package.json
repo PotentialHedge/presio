@@ -9,6 +9,7 @@
     "predev": "wrangler d1 migrations apply presio --local",
     "dev": "wrangler dev",
     "deploy": "node scripts/deploy.ts",
+    "preview": "node scripts/preview.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
