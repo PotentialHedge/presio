@@ -13,6 +13,7 @@ staging.presio.xyz and staging.presio.ch show too.
 | | |
 |---|---|
 | `src/static.ts` | The client's files and `/schema`, answered before Express, with byte ranges |
+| `src/files.ts` | Decks and handouts from R2 at `/files/`, with byte ranges |
 | `src/storage.ts` | D1 and R2, behind the client local mode uses for SQLite and files |
 | `src/turn.ts` | One upload parsed at a time; the next gets `503` with `Retry-After` |
 | `src/site.ts` | `index.html` and the agent docs, which Node reads from disk |

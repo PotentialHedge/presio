@@ -66,6 +66,18 @@ alter table handouts enable row level security;
 create index if not exists idx_handouts_expires_at on handouts (expires_at);
 create index if not exists idx_handouts_user_id on handouts (user_id);
 
+-- Files to delete once `delete_after` has passed (server/lib/deckFiles.ts).
+-- Server-only, like sessions.
+create table if not exists stale_files (
+  path text primary key,
+  session_id text not null,
+  created_at timestamptz not null default now(),
+  delete_after timestamptz not null
+);
+alter table stale_files enable row level security;
+create index if not exists idx_stale_files_delete_after on stale_files (delete_after);
+create index if not exists idx_stale_files_session_id on stale_files (session_id);
+
 -- Email list signups collected from the in-app prompt. Only the server (service
 -- role) touches this table; RLS with no policies keeps PostgREST clients out.
 create table if not exists newsletter_signups (

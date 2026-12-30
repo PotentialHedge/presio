@@ -86,7 +86,7 @@ class Query<T = unknown> implements PromiseLike<T> {
     const matched = this.matched();
     if (this.kind === "update") {
       for (const r of matched) Object.assign(r, this.payload);
-      return { data: null, error: null };
+      return { data: null, error: null, count: matched.length };
     }
     if (this.kind === "delete") {
       for (const r of matched) {
@@ -115,6 +115,8 @@ class Query<T = unknown> implements PromiseLike<T> {
 
 export class FakeSupabase {
   rows: SessionRow[];
+  /** Files listed for deletion: the one table that isn't `rows`. */
+  staleFiles: SessionRow[] = [];
   // token -> user id, for auth.getUser
   private tokens = new Map<string, string>();
   uploaded = new Map<string, Buffer>();
@@ -134,13 +136,19 @@ export class FakeSupabase {
     return this;
   }
 
-  from(_table: string) {
+  from(table: string) {
+    const rows = table === "stale_files" ? this.staleFiles : this.rows;
     return {
       select: (cols?: string, opts?: { count?: string; head?: boolean }) =>
-        new Query(this.rows, "select").select(cols, opts),
-      insert: (payload: SessionRow | SessionRow[]) => new Query(this.rows, "insert", payload),
-      update: (payload: Partial<SessionRow>) => new Query(this.rows, "update", payload),
-      delete: () => new Query(this.rows, "delete"),
+        new Query(rows, "select").select(cols, opts),
+      insert: (payload: SessionRow | SessionRow[]) => new Query(rows, "insert", payload),
+      upsert: (payload: SessionRow, { onConflict }: { onConflict: string }) => {
+        const at = rows.findIndex((r) => r[onConflict] === payload[onConflict]);
+        if (at >= 0) rows.splice(at, 1);
+        return new Query(rows, "insert", payload);
+      },
+      update: (payload: Partial<SessionRow>) => new Query(rows, "update", payload),
+      delete: () => new Query(rows, "delete"),
     };
   }
 

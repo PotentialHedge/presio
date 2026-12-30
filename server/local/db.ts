@@ -68,6 +68,6 @@ export function openLocalDb(): SqlDriver {
   migrate(db, dbPath, isNewDb);
   return {
     all: (sql, params) => db.prepare(sql).all(...params) as Record<string, unknown>[],
-    run: (sql, params) => void db.prepare(sql).run(...params),
+    run: (sql, params) => db.prepare(sql).run(...params).changes,
   };
 }

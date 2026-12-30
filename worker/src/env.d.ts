@@ -10,14 +10,24 @@ declare module "cloudflare:workers" {
   interface D1Statement {
     bind(...params: unknown[]): D1Statement;
     all(): Promise<{ results: Record<string, unknown>[] }>;
-    run(): Promise<unknown>;
+    run(): Promise<{ meta: { changes: number } }>;
   }
   interface D1Database {
     prepare(sql: string): D1Statement;
   }
+  interface R2Object {
+    size: number;
+    httpEtag: string;
+    range?: { offset?: number; length?: number };
+  }
+  interface R2ObjectBody extends R2Object {
+    body: ReadableStream;
+    blob(): Promise<Blob>;
+  }
   interface R2Bucket {
     put(key: string, data: Uint8Array, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-    get(key: string): Promise<{ blob(): Promise<Blob> } | null>;
+    get(key: string, opts?: { range?: Headers }): Promise<R2ObjectBody | null>;
+    head(key: string): Promise<R2Object | null>;
     delete(keys: string[]): Promise<void>;
   }
   export const env: {

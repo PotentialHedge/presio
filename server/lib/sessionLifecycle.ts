@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Server } from "socket.io";
+import { removeOldVersions } from "./deckFiles.js";
 import { clearSessionState, type SocketState } from "../socket/index.js";
 
 export interface LiveDeps {
@@ -29,6 +30,7 @@ export async function endSessions(
   if (!sessions.length) return;
   const paths = sessions.map((s) => s.pdf_path).filter((p): p is string => !!p);
   if (paths.length) await supabase.storage.from("presentations").remove(paths);
+  await removeOldVersions(supabase, sessions.map((s) => s.id));
   for (let i = 0; i < sessions.length; i += BATCH) {
     const ids = sessions.slice(i, i + BATCH).map((s) => s.id);
     await supabase.from("sessions").update({ status: "expired" }).in("id", ids);
