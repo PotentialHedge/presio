@@ -28,11 +28,9 @@ export interface AppDeps {
   io: Server | null;
   socketState?: SocketState;
   site: Site;
-  /** Adds the error tracker's handler, after every route. */
-  reportErrors?: (app: express.Express) => void;
 }
 
-export function createApp({ supabase, io, socketState, site, reportErrors }: AppDeps): express.Express {
+export function createApp({ supabase, io, socketState, site }: AppDeps): express.Express {
   const app = express();
 
   // Exactly one reverse-proxy hop (Traefik) sits in front in production, so
@@ -60,8 +58,8 @@ export function createApp({ supabase, io, socketState, site, reportErrors }: App
           if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
           // Deny by omitting the CORS headers rather than by erroring: the
           // browser blocks the response either way, but an Error here would
-          // travel to the error handler as an unhandled 500 and be reported to
-          // Sentry. Any stray page on the internet can point a fetch at us, so
+          // travel to the error handler as an unhandled 500 in the log.
+          // Any stray page on the internet can point a fetch at us, so
           // that is unactionable noise, not a fault of ours.
           callback(null, false);
         };
@@ -218,9 +216,6 @@ export function createApp({ supabase, io, socketState, site, reportErrors }: App
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(indexHtml.replace("</head>", `${tags}\n</head>`));
   });
-
-  // Report unhandled route errors. Must come after all routes.
-  reportErrors?.(app);
 
   // Anything a route throws (Express 5 forwards async rejections here) ends as
   // JSON, never Express's default HTML page: every caller of these paths is a

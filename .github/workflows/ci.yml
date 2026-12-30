@@ -1,6 +1,6 @@
 name: CI
 
-# Pull requests only. Pushes to main are covered by promote-staging.yml and
+# Pull requests only. Pushes to main are covered by deploy-worker.yml and
 # publish-local-image.yml, which each run the same suite as their own gate.
 on:
   pull_request:

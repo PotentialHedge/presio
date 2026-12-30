@@ -1,0 +1,48 @@
+name: Deploy to Cloudflare
+
+# Every commit on main that passes the suite goes to the Worker behind
+# next.presio.xyz and staging.presio.xyz (worker/README.md). To go back, revert
+# on main, or roll back at once with `npx wrangler rollback` in worker/.
+#
+# The `next` environment holds CLOUDFLARE_API_TOKEN, which can only edit that one
+# Worker, and CLOUDFLARE_ACCOUNT_ID. Only main can use the environment. DNS and
+# routes are not deployed from here: they are infra/, applied by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    environment:
+      name: next
+      url: https://next.presio.xyz
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          (cd client && npm ci)
+          (cd server && npm ci)
+          (cd worker && npm ci)
+      - name: Build and deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy

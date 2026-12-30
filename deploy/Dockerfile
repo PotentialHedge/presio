@@ -19,10 +19,8 @@ COPY client/ .
 COPY shared/ /app/shared
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY
-ARG VITE_SENTRY_DSN
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
 ENV VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY=$VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY
-ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
 # Tags client error reports with the build (vite.config.ts → index.html).
 # Declared last so a new version only invalidates the build step itself.
 ARG APP_VERSION=dev

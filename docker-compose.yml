@@ -540,7 +540,6 @@ services:
       args:
         VITE_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
         VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${ANON_KEY}
-        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         # The deploying commit or tag, so /healthz answers "which build is
         # this?" — the one question you actually want answered when a deploy
         # looks wrong. Without it the image keeps the Dockerfile default
@@ -579,8 +578,6 @@ services:
       # hosts. Their origins must also be in ALLOWED_ORIGIN.
       VIEWER_BASE_URLS: ${VIEWER_HOST:+https://${VIEWER_HOST}}${VIEWER_HOST_ALT:+,https://${VIEWER_HOST_ALT}}
       ANALYTICS_URL: ${ANALYTICS_URL:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     # Ingress via the shared Traefik proxy (no host ports). Routes the app domain
     # to the Express/Socket.IO server on port 3001 (websockets pass through).
     labels:
