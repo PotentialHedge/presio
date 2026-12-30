@@ -15,7 +15,7 @@ Upload a PDF to start a local presentation. Returns a URL to open in a browser (
 
 - Content-Type: `multipart/form-data`
 - Field: `file` (PDF)
-- Auth: optional Bearer
+- Auth: optional `Authorization: Bearer <API token>`, created under Settings → Account
 
 ```bash
 curl -s -F file=@deck.pdf BASE/api/present
@@ -74,14 +74,14 @@ curl -s BASE/api/plugins | jq '.plugins[] | {source, description}'
 
 A handout is a deck shared by a short link, `BASE/h/<id>`, that anyone opens to page through on their own: no presenter, no live session. The page runs the deck's media and the plugins the handout was made with, and offers **Download PDF** and **Open in Presio** (copies the deck into the visitor's own Presio). The presenter makes one from the controller's Share dialog. A handout lives 30 days from when it was created or last updated.
 
-- `POST /api/handouts` — multipart `pdf` (required), `filename`, `plugins` (JSON `{ plugins: [{ id, url, hash, manifest }], settings: { [pluginId]: {...} } }`, the viewer-side plugins to run; omit for none). Header `Authorization: Bearer <login JWT>`: handouts need a signed-in account (at most 10 live per account), so local mode, which has no accounts, has none.
+- `POST /api/handouts` — multipart `pdf` (required), `filename`, `plugins` (JSON `{ plugins: [{ id, url, hash, manifest }], settings: { [pluginId]: {...} } }`, the viewer-side plugins to run; omit for none). Header `Authorization: Bearer <API token>`: handouts need a signed-in account (at most 10 live per account), so local mode, which has no accounts, has none.
   **200:** `{ id, ownerToken, totalSlides, expiresAt }`. Open `BASE/h/<id>`; keep `ownerToken` to change or delete it.
 - `GET /api/handouts/:id` — no auth — `{ id, filename, totalSlides, pdfUrl, plugins, expiresAt }`; **404** when unknown or expired.
-- `POST /api/handouts/:id/pdf` — header `x-handout-token: <ownerToken>` (or the owner's login JWT) — same fields as create: a new deck behind the same link; the 30 days start over. **200:** `{ id, totalSlides, expiresAt }`.
+- `POST /api/handouts/:id/pdf` — header `x-handout-token: <ownerToken>` (or the owner's API token) — same fields as create: a new deck behind the same link; the 30 days start over. **200:** `{ id, totalSlides, expiresAt }`.
 - `DELETE /api/handouts/:id` — same auth — takes the link down and removes the PDF.
 
 ```bash
-curl -s -H "Authorization: Bearer $JWT" -F pdf=@deck.pdf BASE/api/handouts
+curl -s -H "Authorization: Bearer $TOKEN" -F pdf=@deck.pdf BASE/api/handouts
 ```
 
 ## Handoff (used by the start page)
@@ -91,7 +91,7 @@ curl -s -H "Authorization: Bearer $JWT" -F pdf=@deck.pdf BASE/api/handouts
 
 ## Account presentations
 
-- `GET /api/sessions/mine` — header `Authorization: Bearer <login JWT>` — the signed-in user's live synced presentations, newest first.
+- `GET /api/sessions/mine` — header `Authorization: Bearer <API token>` — the signed-in user's live synced presentations, newest first.
   **200:** `[{ id, filename, total_slides, created_at, expires_at, controllerToken }]`. `controllerToken` is included because the owner is entitled to it — it lets any device the user signs in on open the presentation as its controller. 401 without a valid token; not available in local mode.
 - `DELETE /api/sessions/:id` — header `x-controller-token` — end a presentation: viewers are disconnected, the PDF is removed, and the row is marked expired (not recoverable).
 - `GET /api/sessions/:id/next` — no auth — for an ended session: `{ "ended": true, "next": "<id>" | null }`. `next` is the same owner's newest live synced presentation started within 12 hours of the ended one (viewer pages poll this to follow a presenter who restarted). A live session answers `{ "ended": false, "next": null }`; an unknown code is a 404.
@@ -101,7 +101,7 @@ curl -s -H "Authorization: Bearer $JWT" -F pdf=@deck.pdf BASE/api/handouts
 
 Presentations created with `POST /api/sessions/external` point at a PDF hosted elsewhere. A running session can detect that the file at the source URL was republished and swap it in live, without re-uploading anything.
 
-- `GET /api/sessions/:id/remote-version` — header `x-controller-token` (or `Authorization: Bearer <login JWT>` for the owner) — cheap change detection for a URL-backed deck. The server probes the deck's source URL with a HEAD request (a one-byte ranged GET for hosts that reject HEAD) and returns the validator tuple:
+- `GET /api/sessions/:id/remote-version` — header `x-controller-token` (or `Authorization: Bearer <API token>` for the owner) — cheap change detection for a URL-backed deck. The server probes the deck's source URL with a HEAD request (a one-byte ranged GET for hosts that reject HEAD) and returns the validator tuple:
   **200:** `{ etag, lastModified, contentLength }` — each field an opaque string, `""` when the host does not send it. Nothing is downloaded.
   - **404** when the session is unknown or expired, or is **not URL-backed** (local and server-hosted decks have no `pdf_url`) — treat this as "nothing to watch".
   - **502** when the remote host is unreachable or errors, or when the URL is one the server refuses to fetch — back off and retry later; the session keeps working with its current deck.

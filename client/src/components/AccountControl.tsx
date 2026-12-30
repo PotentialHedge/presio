@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { LoginDialog } from "@/components/LoginDialog";
 import { authEnabled } from "@/lib/authMode";
+import { CopyField } from "@/components/CopyField";
 import { useAuth } from "@/hooks/useAuth";
 
 /**
@@ -35,6 +36,7 @@ export function AccountControl({ variant = "compact" }: { variant?: "compact" | 
               </Button>
             )}
           </div>
+          {user && <ApiToken />}
         </section>
         {loginOpen && <LoginDialog onClose={() => setLoginOpen(false)} />}
       </>
@@ -61,5 +63,36 @@ export function AccountControl({ variant = "compact" }: { variant?: "compact" | 
       )}
       {loginOpen && <LoginDialog onClose={() => setLoginOpen(false)} />}
     </>
+  );
+}
+
+/** For the API and MCP: decks sent with the token belong to this account. */
+function ApiToken() {
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const create = async () => {
+    setError("");
+    const res = await fetch("/api/account/token", { method: "POST" }).catch(() => null);
+    if (res?.ok) setToken((await res.json()).token);
+    else setError("Couldn't create a token. Try again.");
+  };
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm text-muted-foreground">API token</span>
+        <Button size="sm" variant="outline" onClick={create}>
+          Create
+        </Button>
+      </div>
+      {token && (
+        <>
+          <CopyField label="Send it as Authorization: Bearer <token>" value={token} />
+          <p className="text-xs text-muted-foreground">
+            Copy it now, it isn't shown again. It acts as you for a year. Setting a new password ends it.
+          </p>
+        </>
+      )}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
   );
 }

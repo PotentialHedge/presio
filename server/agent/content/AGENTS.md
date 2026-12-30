@@ -48,7 +48,7 @@ Nothing to install — the REST API and MCP server are hosted at `BASE`.
 
 ## Configuration
 
-No API key or configuration required. Optional: send `Authorization: Bearer <token>` (Presio login JWT) with `POST /api/present` to attach the presentation to a user account.
+No API key or configuration required. Optional: send `Authorization: Bearer <token>` (an API token from Settings → Account) with `POST /api/present` to attach the presentation to a user account.
 
 ## Usage examples
 

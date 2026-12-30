@@ -26,7 +26,8 @@ body:
       label: Deployment
       options:
         - Local mode (PRESIO_MODE=local, single container, SQLite)
-        - Full stack (docker-compose.yml, Supabase + Traefik)
+        - With accounts (PRESIO_AUTH=on)
+        - Presio 3 with Supabase
         - Something else
     validations:
       required: true

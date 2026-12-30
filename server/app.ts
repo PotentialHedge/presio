@@ -1,7 +1,8 @@
 import express from "express";
 import cors from "cors";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
+import { currentUser, type Accounts } from "./auth.js";
 import { getAllowedOrigins, securityHeaders } from "./security.js";
 import { canonicalBaseUrl, originPair } from "./lib/baseUrl.js";
 import type { Site } from "./lib/site.js";
@@ -23,16 +24,18 @@ import { MAX_MCP_PDF_BYTES } from "../shared/limits.js";
 import { PROTOCOL } from "../shared/protocol.js";
 
 export interface AppDeps {
-  supabase: SupabaseClient;
-  /** Null on a server without live sessions and accounts yet (worker/): what
+  db: Db;
+  accounts: Accounts | null;
+  /** Null on a server without live sessions yet (worker/): what
    *  needs them says so (routes/unavailable.ts). */
   io: Server | null;
   socketState?: SocketState;
   site: Site;
 }
 
-export function createApp({ supabase, io, socketState, site }: AppDeps): express.Express {
+export function createApp({ db, accounts, io, socketState, site }: AppDeps): express.Express {
   const app = express();
+  app.locals.accounts = accounts; // Read by auth.ts.
 
   // Exactly one reverse-proxy hop (Traefik) sits in front in production, so
   // trust one level of X-Forwarded-*. This is what makes `req.protocol` report
@@ -50,7 +53,7 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
   // (e.g. `npm run dev` viewed from a phone/tablet on the same network), none
   // of which are known at startup. Accept any origin unless ALLOWED_ORIGIN was
   // set explicitly (which still takes priority).
-  const devOrLocal = process.env.NODE_ENV === "development" || isLocalMode;
+  const devOrLocal = process.env.NODE_ENV === "development" || (isLocalMode && !accounts);
   const corsOrigin: cors.CorsOptions["origin"] =
     !allowedOrigins.length && devOrLocal
       ? true
@@ -93,6 +96,21 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
   // presenting (slide changes, laser, drawing) runs over Socket.IO rather than
   // HTTP, so it never passed through the limiter at all — see socket/guards.ts.
 
+  // Reads its own request bodies, so it comes before the parsers.
+  if (accounts) {
+    app.all("/api/auth/*path", accounts.handler);
+    // For scripts, which can't pass the bot check on signing in.
+    app.post("/api/account/token", async (req, res) => {
+      const user = await currentUser(req);
+      if (!user) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ token: await accounts.createToken(user.id) });
+    });
+  }
+
   // The MCP tools (present_pdf / check_pdf) take the PDF base64-encoded inside
   // the JSON-RPC body, so /mcp needs room for MAX_MCP_PDF_BYTES — base64
   // inflates by 4/3 — and the rest of the message.
@@ -133,17 +151,17 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
   registerAgentDocRoutes(app, site);
 
   if (!io) registerUnavailableRoutes(app);
-  registerSessionRoutes(app, { supabase, io, socketState });
+  registerSessionRoutes(app, { db, io, socketState });
   if (io) {
-    registerHandoutRoutes(app, supabase);
+    registerHandoutRoutes(app, db);
     if (socketState) {
-      socketState.history.setBucket(supabase.storage.from("presentations") as unknown as HistoryBucket);
-      registerHistoryRoutes(app, { supabase, history: socketState.history });
+      socketState.history.setBucket(db.storage.from("presentations") as unknown as HistoryBucket);
+      registerHistoryRoutes(app, { db, history: socketState.history });
     }
-    registerNewsletterRoutes(app, supabase);
+    registerNewsletterRoutes(app, db);
   }
   registerCheckRoute(app);
-  registerMcpRoutes(app, supabase, { io, socketState, site });
+  registerMcpRoutes(app, db, { io, socketState, site });
   // Local/dev only: lets share surfaces resolve this machine's LAN address
   // instead of asking the presenter to type it (see lib/lanAddress.ts).
   registerLanAddressRoute(app, { enabled: devOrLocal });
@@ -211,6 +229,11 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
     if (mirror) tags += `\n  <link rel="alternate" type="text/markdown" href="${base}${mirror}" />`;
     // Read by client/src/lib/siteMode.ts.
     if (isTestSite) tags += `\n  <meta name="presio-test-site" content="true" />`;
+    if (accounts) {
+      const offers = ["on", accounts.github && "github", accounts.signUp && "signup"].filter(Boolean).join(" ");
+      tags += `\n  <meta name="presio-accounts" content="${offers}" />`;
+      if (accounts.turnstileSiteKey) tags += `\n  <meta name="presio-turnstile" content="${attr(accounts.turnstileSiteKey)}" />`;
+    }
     if (!io) tags += `\n  <meta name="presio-sharing" content="off" />`;
     const indexHtml = await site.indexHtml();
     res.setHeader("Content-Type", "text/html; charset=utf-8");

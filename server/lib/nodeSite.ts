@@ -28,8 +28,7 @@ export const nodeSite: Site = {
     app.use("/schema", express.static(path.join(root, "schema"), { index: false }));
 
     // Local mode's blob store (server/local/blobStore.ts) writes PDFs here and
-    // hands back relative /files/... URLs. In Supabase mode this directory
-    // never exists.
+    // hands back relative /files/... URLs.
     const stored = express.static(path.join(localBlobsDir(), "presentations"), {
       index: false,
       cacheControl: false,

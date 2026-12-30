@@ -1,10 +1,5 @@
 .env
-.env.staging
 node_modules/
-
-# Supabase Studio saves ad-hoc SQL queries into its mounted volume; they're
-# runtime data, not part of the deploy config.
-deploy/volumes/snippets/
 
 # Playwright E2E artifacts
 /test-results/
@@ -12,7 +7,7 @@ deploy/volumes/snippets/
 /blob-report/
 /playwright/.cache/
 
-# Local mode's SQLite DB + uploaded PDFs (PRESIO_MODE=local), default location
+# The SQLite DB + uploaded PDFs, default location
 # when LOCAL_DATA_DIR isn't set. The path is relative to the working directory,
 # so running the server from the repo root lands it here instead.
 /server/data/

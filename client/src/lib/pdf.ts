@@ -397,7 +397,7 @@ async function openUrl(url: string): Promise<PDFDocumentProxy> {
   // server that doesn't advertise byte ranges simply gets one full GET.
   //
   // Our storage only became range-capable cross-origin once Kong exposed
-  // Accept-Ranges/Content-Range (deploy/volumes/api/kong.yml); until then every
+  // Accept-Ranges/Content-Range; until then every
   // browser took the full-GET path.
   //
   // On iOS fetch the whole file in one request instead: WebKit there

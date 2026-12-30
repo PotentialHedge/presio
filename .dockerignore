@@ -6,11 +6,9 @@ client/dist
 *.env
 **/.env
 .git
-# The self-hosted stack (vendored Supabase volumes + secrets) and the shared
-# reverse proxy are not part of the app image build context.
+# Not part of the app image build context.
 deploy
 proxy
-docker-compose.yml
 # The Cloudflare version, which the image does not use.
 worker
 infra

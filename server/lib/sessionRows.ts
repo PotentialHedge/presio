@@ -5,7 +5,7 @@
 // verbatim copies of all four with a "keep in sync" comment; this is that
 // single copy.
 import { customAlphabet } from "nanoid";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 
 // Ambiguous glyphs (I, O, 0, 1) are left out so a code read off a projector or
 // typed from a QR fallback can't be transcribed wrong.
@@ -33,12 +33,12 @@ const UNIQUE_VIOLATION = "23505";
  * collision must be a retry, not a 500. Returns the id, or null on failure.
  */
 export async function insertSession(
-  supabase: SupabaseClient,
+  db: Db,
   row: Record<string, unknown>
 ): Promise<string | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const id = generateSessionId();
-    const { error } = await supabase.from("sessions").insert({ ...row, id });
+    const { error } = await db.from("sessions").insert({ ...row, id });
     if (!error) return id;
     if (error.code !== UNIQUE_VIOLATION) {
       console.error("Failed to create session:", error);

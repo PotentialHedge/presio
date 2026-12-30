@@ -59,15 +59,21 @@ function migrate(db: Database.Database, dbPath: string, isNewDb: boolean): void 
   }
 }
 
-export function openLocalDb(): SqlDriver {
+export interface LocalDb {
+  sqlite: Database.Database;
+  driver: SqlDriver;
+}
+
+export function openLocalDb(): LocalDb {
   const dbPath = localDbPath();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const isNewDb = !fs.existsSync(dbPath);
   const db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
   migrate(db, dbPath, isNewDb);
-  return {
+  const driver: SqlDriver = {
     all: (sql, params) => db.prepare(sql).all(...params) as Record<string, unknown>[],
     run: (sql, params) => db.prepare(sql).run(...params).changes,
   };
+  return { sqlite: db, driver };
 }

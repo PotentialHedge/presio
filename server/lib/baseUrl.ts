@@ -28,7 +28,8 @@ function parseOrigins(raw: string, what: string): string[] {
   return origins;
 }
 
-const configuredOrigins: string[] = parseOrigins(
+/** Where the app is served, in priority order; empty when not configured. */
+export const appOrigins: readonly string[] = parseOrigins(
   (process.env.PUBLIC_BASE_URLS ?? process.env.PUBLIC_BASE_URL ?? "").trim(),
   "public base URL"
 );
@@ -42,7 +43,8 @@ const configuredOrigins: string[] = parseOrigins(
  * local mode) means viewers use the app origin as before.
  *
  * This isolation assumes auth stays out of domain-wide cookies: a subdomain
- * shares those. Presio's auth lives in localStorage and headers.
+ * shares those. Presio's login cookie has no Domain, so it stays on the app's
+ * own host (accounts/index.ts).
  */
 const viewerOrigins: string[] = parseOrigins((process.env.VIEWER_BASE_URLS ?? "").trim(), "viewer base URL");
 
@@ -54,14 +56,14 @@ const viewerOrigins: string[] = parseOrigins((process.env.VIEWER_BASE_URLS ?? ""
 export function originPair(req: express.Request): { app: string; viewer: string | null; onViewer: boolean } {
   const host = req.get("host")?.toLowerCase();
   const i = viewerOrigins.findIndex((o) => new URL(o).host.toLowerCase() === host);
-  if (i >= 0) return { app: configuredOrigins[i] ?? configuredOrigins[0] ?? requestOrigin(req), viewer: viewerOrigins[i], onViewer: true };
+  if (i >= 0) return { app: appOrigins[i] ?? appOrigins[0] ?? requestOrigin(req), viewer: viewerOrigins[i], onViewer: true };
   const app = baseUrl(req);
-  const j = configuredOrigins.indexOf(app);
+  const j = appOrigins.indexOf(app);
   return { app, viewer: viewerOrigins[j >= 0 ? j : 0] ?? null, onViewer: false };
 }
 
 /** Host (including any port) of each configured origin, for request matching. */
-const originsByHost = new Map(configuredOrigins.map((o) => [new URL(o).host.toLowerCase(), o]));
+const originsByHost = new Map(appOrigins.map((o) => [new URL(o).host.toLowerCase(), o]));
 
 /** Falls back to the request's own origin when nothing is configured. */
 function requestOrigin(req: express.Request): string {
@@ -86,9 +88,9 @@ function requestOrigin(req: express.Request): string {
  * served from a known domain.
  */
 export function baseUrl(req: express.Request): string {
-  if (!configuredOrigins.length) return requestOrigin(req);
+  if (!appOrigins.length) return requestOrigin(req);
   const host = req.get("host")?.toLowerCase();
-  return (host && originsByHost.get(host)) || configuredOrigins[0];
+  return (host && originsByHost.get(host)) || appOrigins[0];
 }
 
 /**
@@ -102,5 +104,5 @@ export function baseUrl(req: express.Request): string {
  * id that varies by which domain you asked is not much of an id.
  */
 export function canonicalBaseUrl(req: express.Request): string {
-  return configuredOrigins[0] ?? requestOrigin(req);
+  return appOrigins[0] ?? requestOrigin(req);
 }

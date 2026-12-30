@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest";
 import fs from "fs";
 import request from "supertest";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
 import type express from "express";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
-import { FakeSupabase, type SessionRow } from "./test/fakeSupabase.js";
+import { FakeDb, type SessionRow } from "./test/fakeDb.js";
 
 // Emissions are recorded so tests can assert that an MCP deck replacement
 // reaches live viewers, exactly as the REST one does.
@@ -18,8 +18,8 @@ const fakeIo = {
   }),
 } as unknown as Server;
 
-function appWith(fake: FakeSupabase) {
-  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo, site: nodeSite });
+function appWith(fake: FakeDb) {
+  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, io: fakeIo, site: nodeSite });
 }
 
 // A synced hosted session — the only kind that has live viewers to notify.
@@ -92,7 +92,7 @@ const handoffRow = (over: Partial<SessionRow> = {}): SessionRow => ({
 
 describe("MCP present_pdf (update in place)", () => {
   it("replaces an existing deck and returns the same link when session_id + controller_token are given", async () => {
-    const fake = new FakeSupabase([handoffRow()]);
+    const fake = new FakeDb([handoffRow()]);
     const app = appWith(fake);
     const res = await callPresent(app, {
       pdf_base64: realPdf.toString("base64"),
@@ -116,7 +116,7 @@ describe("MCP present_pdf (update in place)", () => {
   });
 
   it("broadcasts deck_updated for a synced deck, like the REST path", async () => {
-    const fake = new FakeSupabase([syncedRow()]);
+    const fake = new FakeDb([syncedRow()]);
     fakeEmissions.length = 0;
     const app = appWith(fake);
     const res = await callPresent(app, {
@@ -136,7 +136,7 @@ describe("MCP present_pdf (update in place)", () => {
   });
 
   it("returns the documented payload shape without the internal ok flag", async () => {
-    const fake = new FakeSupabase([handoffRow()]);
+    const fake = new FakeDb([handoffRow()]);
     const app = appWith(fake);
     const res = await callPresent(app, {
       pdf_base64: realPdf.toString("base64"),
@@ -152,7 +152,7 @@ describe("MCP present_pdf (update in place)", () => {
   });
 
   it("errors without controller_token and leaves the presentation untouched", async () => {
-    const fake = new FakeSupabase([handoffRow()]);
+    const fake = new FakeDb([handoffRow()]);
     const app = appWith(fake);
     const res = await callPresent(app, {
       pdf_base64: realPdf.toString("base64"),
@@ -167,7 +167,7 @@ describe("MCP present_pdf (update in place)", () => {
   });
 
   it("errors on a wrong token instead of overwriting", async () => {
-    const fake = new FakeSupabase([handoffRow()]);
+    const fake = new FakeDb([handoffRow()]);
     const app = appWith(fake);
     const res = await callPresent(app, {
       pdf_base64: realPdf.toString("base64"),
@@ -182,7 +182,7 @@ describe("MCP present_pdf (update in place)", () => {
   });
 
   it("errors on an unknown session rather than creating one", async () => {
-    const fake = new FakeSupabase([]);
+    const fake = new FakeDb([]);
     const app = appWith(fake);
     const res = await callPresent(app, {
       pdf_base64: realPdf.toString("base64"),

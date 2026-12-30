@@ -7,7 +7,7 @@ Coding agents working in this repository.
 **Presio** — PDF presentation app (local-by-default + optional online sync).
 
 - `client/` — Vite + React SPA
-- `server/` — Express + Socket.IO + Supabase
+- `server/` — Express + Socket.IO + SQLite; accounts in `server/accounts/` (Better Auth, off unless `PRESIO_AUTH=on`)
 - `schema/` — JSON schemas for sidecar formats
 - `worker/` — the same server on Cloudflare Workers, in progress (next.presio.xyz); OpenTofu for it in `infra/`. See `worker/README.md`
 - `vscode/` — VS Code extension previewing a deck with Presio's renderer (webview: `client/src/embed/`, see `vscode/README.md`)
@@ -36,13 +36,12 @@ Plugins: `client/public/plugin-frame.html` (frame + `window.presio` runtime), `c
 ## Dev
 
 ```bash
-cd server && npm run dev   # API (needs env / Supabase)
+cd server && PRESIO_MODE=local npm run dev   # API
 cd client && npm run dev   # SPA
 ```
 
-`PRESIO_MODE=local npm run dev` runs the API against a bundled SQLite +
-filesystem backend instead (`server/local/`), needing no env at all — no
-Supabase, no auth. See `deploy/README.md` and `local.docker-compose.yml`.
+The API keeps a SQLite file and uploads in `server/data/`, and needs no other
+setup. See `deploy/README.md` for its settings, accounts included.
 
 ## Conventions
 

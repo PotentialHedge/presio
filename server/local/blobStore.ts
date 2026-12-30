@@ -1,5 +1,4 @@
-// Filesystem-backed stand-in for the Supabase Storage bucket API used by the
-// routes (upload/download/remove/getPublicUrl). Files live under
+// The file store on disk. Files live under
 // localBlobsDir()/<bucket>/<path>, which app.ts serves at /files/<bucket>/<path>
 // — a relative URL, so it resolves correctly for viewers on other LAN devices
 // without needing to know the server's own host/port.
@@ -46,7 +45,7 @@ export function createBucket(bucket: string): Bucket {
         try {
           fs.unlinkSync(resolvePath(bucket, p));
         } catch {
-          // Already gone — removal is idempotent, matching Supabase Storage.
+          // Already gone — removal is idempotent.
         }
       }
       return { data: null, error: null };

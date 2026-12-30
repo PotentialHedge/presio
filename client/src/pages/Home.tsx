@@ -29,7 +29,6 @@ import { matchReupload } from "@/lib/reupload";
 import { loadExternalPdfMeta, createExternalSession } from "@/lib/externalSession";
 import type { RecentDeck } from "@/lib/recentDecks";
 import { sharingAvailable, testSite } from "@/lib/siteMode";
-import { supabase } from "@/lib/supabaseClient";
 import { controllerHeaders } from "@/lib/sessionAuth";
 import { useAuth } from "@/hooks/useAuth";
 import { useRecentDecks } from "@/hooks/useRecentDecks";
@@ -375,8 +374,7 @@ export default function Home() {
       setUrlBusy(true);
       try {
         const meta = await loadExternalPdfMeta(pdfUrl);
-        const { data: sessionData } = await supabase.auth.getSession();
-        const id = await createExternalSession(meta, sessionData.session?.access_token);
+        const id = await createExternalSession(meta);
         track("open-url", { ok: true });
         navigate(`/s/${id}/share`);
       } catch (e: unknown) {

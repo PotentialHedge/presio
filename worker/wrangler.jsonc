@@ -10,6 +10,8 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.txt"], "fallthrough": false }],
+  // Better Auth would load it on demand when given no database (server/accounts/).
+  "alias": { "@better-auth/memory-adapter": "./src/empty.ts" },
   "assets": {
     // Put together by scripts/assets.ts.
     "directory": "dist",
@@ -33,13 +35,19 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-files", "jurisdiction": "eu" }],
+  // Codes for confirming an address and resetting a password.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@presio.xyz"] }],
   // The cleanup server/index.ts runs on a timer.
   "triggers": { "crons": ["17 * * * *"] },
   "version_metadata": { "binding": "VERSION" },
   "vars": {
     "NODE_ENV": "production",
     "PUBLIC_BASE_URLS": "https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
-    "PRESIO_TEST_SITE": "true"
+    "PRESIO_TEST_SITE": "true",
+    // Accounts are on once the secret AUTH_SECRET is set (src/accounts.ts).
+    "MAIL_FROM": "noreply@presio.xyz",
+    // The bot check on signing in; its secret is TURNSTILE_SECRET_KEY.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHJUlOK_l8ePVDSq"
   },
   // What a pull request's Preview gets instead of the above (scripts/preview.ts):
   // infra/previews.tf's resources, and the address it is reached at.

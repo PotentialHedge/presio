@@ -4,7 +4,6 @@
 
 import { idbList } from "@/lib/localStore";
 import { lsRemove } from "@/lib/storage";
-import { supabase } from "@/lib/supabaseClient";
 
 // One row in the recents list: everything this browser could control. Local
 // decks come from IndexedDB; synced ones are discovered through the controller
@@ -74,19 +73,12 @@ async function listControlledSynced(): Promise<RecentDeck[]> {
 }
 
 // Decks the signed-in account owns server-side. Anonymous visitors must make
-// zero extra network round-trips, so the fetch is skipped entirely when no
-// session token exists — signing out drops the list back to local-only for free.
-export async function listAccountSynced(): Promise<RecentDeck[]> {
-  // Same reasoning as above, plus getSession() itself auto-refreshes a
-  // near-expiry token — a network round trip before the fetch even starts.
-  if (!navigator.onLine) return [];
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) return [];
+// zero extra network round-trips, so the fetch is skipped entirely when
+// nobody is signed in — signing out drops the list back to local-only for free.
+export async function listAccountSynced(signedIn: boolean): Promise<RecentDeck[]> {
+  if (!signedIn || !navigator.onLine) return [];
   try {
-    const res = await fetch("/api/sessions/mine", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetch("/api/sessions/mine");
     if (!res.ok) return [];
     const rows = (await res.json()) as {
       id: string;
@@ -129,11 +121,11 @@ async function listLocal(): Promise<RecentDeck[]> {
  * account's remaining synced decks (visible from any device); deduped by id,
  * preferring the earlier kind — local > locally-controlled synced > account-only.
  */
-export async function listRecentDecks(): Promise<RecentDeck[]> {
+export async function listRecentDecks(signedIn: boolean): Promise<RecentDeck[]> {
   // Independent lookups: the credential scan hits /api/sessions/:id per
   // stored token, the account list is a single call. Running them together
   // keeps the slower one off the critical path.
-  const [locals, controlled, account] = await Promise.all([listLocal(), listControlledSynced(), listAccountSynced()]);
+  const [locals, controlled, account] = await Promise.all([listLocal(), listControlledSynced(), listAccountSynced(signedIn)]);
   const byId = new Map<string, RecentDeck>();
   for (const deck of [...locals, ...controlled, ...account]) {
     if (!byId.has(deck.id)) byId.set(deck.id, deck);

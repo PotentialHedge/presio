@@ -51,11 +51,9 @@
   <noscript>
     <style>#root > main { display: block; }</style>
   </noscript>
-  <!-- data-exclude-hash: Supabase returns OAuth and email-link sessions as
-       `#access_token=…&refresh_token=…` on the landing URL, and the tracker
-       fires before supabase-js gets to clear it, so tracked URLs would carry
-       live credentials (and the user's email inside the JWT). Nothing Presio
-       measures lives in the hash.
+  <!-- data-exclude-hash: a controller link carries its passphrase in the hash
+       (lib/sessionAuth.ts), and the tracker fires before the page drops it.
+       Nothing Presio measures lives there.
        data-before-send: strips the deck's name and private query parameters
        from every payload (lib/analytics.ts).
        data-errors: Umami error tracking (3.5+) — uncaught exceptions and

@@ -1,27 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabaseClient";
-import { authEnabled } from "@/lib/authMode";
-import { AuthContext, type AuthContextValue } from "@/hooks/useAuth";
+import { authEnabled, devUserEmail } from "@/lib/authMode";
+import * as api from "@/lib/authApi";
+import { AuthContext, type AuthContextValue, type User } from "@/hooks/useAuth";
 import { track } from "@/lib/analytics";
 
-// Dev-only: set VITE_DEV_USER (e.g. "dev@example.com") to start signed in as a
-// fake user. Lets us exercise the logged-in UI without a real Supabase session.
-const devUser: User | null =
-  import.meta.env.DEV && import.meta.env.VITE_DEV_USER
-    ? ({ id: "dev-user", email: import.meta.env.VITE_DEV_USER } as User)
-    : null;
-
-// The current page as an auth redirect target, *without* the hash. GoTrue
-// appends its tokens as a `#…` fragment; a stray trailing `#` in the target
-// (supabase-js leaves one behind after cleaning a previous OAuth return)
-// doubles up and makes the tokens unparseable — the login/reset then appears
-// to silently do nothing.
-const currentPageUrl = () =>
-  window.location.origin + window.location.pathname + window.location.search;
+const devUser: User | null = devUserEmail ? { id: "dev-user", email: devUserEmail } : null;
 
 // Marks a GitHub sign-in in flight across its redirect, so the return can be
-// counted as a login (see onAuthStateChange below).
+// counted as a login.
 const GITHUB_PENDING_KEY = "presio-github-login";
 function takeGitHubPending(): boolean {
   try {
@@ -33,111 +19,88 @@ function takeGitHubPending(): boolean {
   }
 }
 
+/** On the address GitHub's failures return to. */
+const FAILED_PARAM = "signin";
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  // Nothing to load when auth is disabled (no Supabase) — don't sit in a
-  // loading state or fire requests at the placeholder URL.
+  const [user, setUser] = useState<User | null>(devUser);
+  // Nothing to load without accounts: don't sit in a loading state.
   const [loading, setLoading] = useState(authEnabled && !devUser);
-  // Set when the user lands here from a password-reset email; the app shows a
-  // "choose a new password" dialog until it's cleared.
-  const [passwordRecovery, setPasswordRecovery] = useState(false);
-  // GoTrue reports email-link failures (expired, already used) as fragment
-  // params on the redirect. Surface them — otherwise a dead link just lands on
-  // the page with no explanation.
-  const [authLinkError, setAuthLinkError] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-    const msg = params.get("error_description");
-    if (msg) {
-      // Remove the error fragment so a reload doesn't re-show it.
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
-    return msg;
+  const [gitHubFailed, setGitHubFailed] = useState(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(FAILED_PARAM) !== "failed") return false;
+    // Off the address, so a reload doesn't say it again.
+    url.searchParams.delete(FAILED_PARAM);
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    return true;
   });
 
   useEffect(() => {
     if (devUser || !authEnabled) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoading(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      // SIGNED_IN also fires when a stored session is restored (tab focus,
-      // reload), so only the return from our own GitHub redirect counts.
-      if (event === "SIGNED_IN" && takeGitHubPending()) track("login", { method: "github" });
-      if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
-    });
-    return () => sub.subscription.unsubscribe();
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const next = await api.fetchUser();
+        if (cancelled) return;
+        // The same person stays the same object, so nothing reloads for it.
+        setUser((prev) => (prev?.id === next?.id && prev?.email === next?.email ? prev : next));
+        if (next && takeGitHubPending()) track("login", { method: "github" });
+      } catch {
+        // Offline, or the server is away: whoever we knew of stays signed in.
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void refresh();
+    // Signed in or out in another tab meanwhile, or signed out by a new password.
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   const value: AuthContextValue = {
-    user: devUser ?? session?.user ?? null,
-    session,
+    user,
     loading,
-    signInWithGitHub: async (redirectTo) => {
+    signInWithGitHub: async () => {
+      const { pathname, search } = window.location;
+      const url = await api.gitHubUrl(pathname + search, `${pathname}?${FAILED_PARAM}=failed`);
       try {
         sessionStorage.setItem(GITHUB_PENDING_KEY, "1");
       } catch {
         // Storage blocked: the login just goes uncounted.
       }
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "github",
-        options: { redirectTo: redirectTo ?? currentPageUrl() },
-      });
-      if (error) throw error;
+      window.location.assign(url);
     },
-    signInWithPassword: async (email, password) => {
-      // A GitHub sign-in started earlier and abandoned leaves its flag behind;
-      // this login's SIGNED_IN would otherwise count as GitHub too.
+    signInWithPassword: async (email, password, botCheck) => {
+      // A GitHub sign-in started earlier and abandoned leaves its flag behind.
       takeGitHubPending();
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      const { id, email: address } = await api.signIn(email, password, botCheck);
+      setUser({ id, email: address });
       track("login", { method: "password" });
     },
-    signUp: async (email, password) => {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        // Send the confirmation link back to where the user signed up, not home.
-        options: { emailRedirectTo: currentPageUrl() },
-      });
-      if (error) throw error;
+    signUp: async (email, password, botCheck) => {
+      await api.signUp(email, password, botCheck);
       track("signup");
     },
-    resendConfirmation: async (email) => {
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email,
-        options: { emailRedirectTo: currentPageUrl() },
-      });
-      if (error) throw error;
-      track("signup-resend");
+    requestCode: async (email, botCheck) => {
+      await api.requestCode(email, botCheck);
+    },
+    setPassword: async (email, code, password) => {
+      await api.setPassword(email, code, password);
     },
     signOut: async () => {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
+      await api.signOut();
+      setUser(null);
     },
-    resetPassword: async (email) => {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: currentPageUrl(),
-      });
-      if (error) throw error;
-    },
-    verifyResetCode: async (email, code) => {
-      // Same recovery session as clicking the email link, minus the redirect —
-      // works even when a mail scanner has prefetched (voided) the link.
-      const { error } = await supabase.auth.verifyOtp({ email, token: code, type: "recovery" });
-      if (error) throw error;
-      setPasswordRecovery(true);
-    },
-    updatePassword: async (password) => {
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) throw error;
-    },
-    passwordRecovery,
-    clearPasswordRecovery: () => setPasswordRecovery(false),
-    authLinkError,
-    clearAuthLinkError: () => setAuthLinkError(null),
+    gitHubFailed,
+    clearGitHubFailed: () => setGitHubFailed(false),
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

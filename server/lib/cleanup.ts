@@ -6,7 +6,7 @@ import { endSessions, type LiveDeps } from "./sessionLifecycle.js";
 export async function cleanupExpired(deps: LiveDeps): Promise<void> {
   // Only pick up sessions that are still active but past their expiry; rows
   // already marked 'expired' have been handled, so skip them.
-  const { data: expired } = await deps.supabase
+  const { data: expired } = await deps.db
     .from("sessions")
     .select("id, pdf_path")
     .neq("status", "expired")
@@ -17,9 +17,9 @@ export async function cleanupExpired(deps: LiveDeps): Promise<void> {
     console.log(`Expired ${expired.length} session(s)`);
   }
 
-  const files = await sweepStaleFiles(deps.supabase);
+  const files = await sweepStaleFiles(deps.db);
   if (files) console.log(`Deleted ${files} old deck file(s)`);
 
-  const handouts = await sweepExpiredHandouts(deps.supabase);
+  const handouts = await sweepExpiredHandouts(deps.db);
   if (handouts) console.log(`Expired ${handouts} handout(s)`);
 }

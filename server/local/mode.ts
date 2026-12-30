@@ -1,4 +1,4 @@
-// Whether the server runs against a local SQLite + filesystem backend instead
-// of Supabase (see server/local/localClient.ts). Set by the single-container
-// local.docker-compose.yml at the repo root.
+// PRESIO_MODE=local: a server for this machine and its network, as in
+// local.docker-compose.yml. With no address configured and no accounts, it accepts
+// any origin and tells the page its LAN address.
 export const isLocalMode = process.env.PRESIO_MODE === "local";

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { idbGet, idbDelete } from "@/lib/localStore";
 import { isLocalDeckId } from "@/lib/localId";
-import { supabase } from "@/lib/supabaseClient";
 import { authEnabled } from "@/lib/authMode";
 import { useAuth } from "@/hooks/useAuth";
 import { getSessionAuth, setSessionAuth } from "@/lib/utils";
@@ -25,7 +24,7 @@ import { track } from "@/lib/analytics";
 // overrides the hook's id for a deck imported after the hook mounted (the
 // "opened in another browser" recovery imports the PDF and shares it at once).
 export function useClaim(id: string) {
-  const { session } = useAuth();
+  const { user } = useAuth();
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState("");
   // The account is at its synced-presentation cap: the share surface offers
@@ -36,14 +35,9 @@ export function useClaim(id: string) {
     const id = deckId;
     // Local/offline mode has no accounts: authorize with the controller token
     // this browser stored when the session was created (handoff decks only —
-    // a deck imported here has no server row to be the controller of yet), and
-    // skip the Supabase session entirely.
-    if (authEnabled && !session) {
-      // We may appear "logged in" without a real Supabase session — notably the
-      // dev-only VITE_DEV_USER flag fakes a user but never establishes a session,
-      // and the server's claim endpoint requires a real access token. Surface that
-      // instead of silently doing nothing when the button is clicked.
-      setSyncError("You're not fully signed in. Please log in again to sync.");
+    // a deck imported here has no server row to be the controller of yet).
+    if (authEnabled && !user) {
+      setSyncError("Log in to sync.");
       return null;
     }
     setSyncError("");
@@ -55,19 +49,11 @@ export function useClaim(id: string) {
       // insert — no id is proposed from here).
       const registering = isLocalDeckId(id);
 
-      let authHeaders: Record<string, string>;
-      if (authEnabled) {
-        // Pull a fresh token rather than the cached session's: getSession()
-        // auto-refreshes if it's near expiry, so the claim never fails with a
-        // stale 401.
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError || !sessionData.session) throw new Error("Please log in again");
-        authHeaders = { Authorization: `Bearer ${sessionData.session.access_token}` };
-      } else if (registering) {
-        // Nothing to authorize against yet — this request is what creates the
-        // session, and the token it returns is what proves control afterwards.
-        authHeaders = {};
-      } else {
+      // The login cookie authorizes it where there are accounts. Without, a deck
+      // that isn't registered has nothing to authorize against yet: this request
+      // creates the session, and returns the token that proves control of it.
+      let authHeaders: Record<string, string> = {};
+      if (!authEnabled && !registering) {
         const { controllerToken } = getSessionAuth(id);
         if (!controllerToken) throw new Error("This browser isn't the controller for this presentation");
         authHeaders = { "x-controller-token": controllerToken };

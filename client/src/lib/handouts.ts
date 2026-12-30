@@ -7,7 +7,6 @@
 // progress is kept here, per deck, not in the dialog.
 
 import { authEnabled } from "@/lib/authMode";
-import { supabase } from "@/lib/supabaseClient";
 import { handoutKey, lsGet, lsRemove, lsSet } from "@/lib/storage";
 import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
 import { resolvePluginSettings } from "@/lib/settings";
@@ -84,15 +83,8 @@ export function handoutPlugins(plugins: LoadedPlugin[]): HandoutPlugins {
   return { plugins: published, settings };
 }
 
-async function authHeaders(ownerToken?: string): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {};
-  if (ownerToken) headers["x-handout-token"] = ownerToken;
-  if (authEnabled) {
-    const { data } = await supabase.auth.getSession();
-    if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
-  }
-  return headers;
-}
+/** Proves the handout is ours; its owner's login cookie does too, by itself. */
+const ownerHeaders = (ownerToken: string): Record<string, string> => ({ "x-handout-token": ownerToken });
 
 async function failure(res: Response, fallback: string): Promise<Error> {
   const body = await res.json().catch(() => ({}));
@@ -120,7 +112,7 @@ async function upload(
   if (existing) {
     const res = await fetch(`/api/handouts/${existing.id}/pdf`, {
       method: "POST",
-      headers: await authHeaders(existing.ownerToken),
+      headers: ownerHeaders(existing.ownerToken),
       body: form(deck.bytes, deck.filename, plugins),
     });
     // Gone (expired, or deleted elsewhere): make a new one instead.
@@ -135,7 +127,6 @@ async function upload(
   }
   const res = await fetch("/api/handouts", {
     method: "POST",
-    headers: await authHeaders(),
     body: form(deck.bytes, deck.filename, plugins),
   });
   if (!res.ok) throw await failure(res, "Couldn't create the handout");
@@ -148,7 +139,7 @@ async function upload(
 async function remove(deckId: string): Promise<void> {
   const existing = handoutRecord(deckId);
   if (!existing) return;
-  const res = await fetch(`/api/handouts/${existing.id}`, { method: "DELETE", headers: await authHeaders(existing.ownerToken) });
+  const res = await fetch(`/api/handouts/${existing.id}`, { method: "DELETE", headers: ownerHeaders(existing.ownerToken) });
   if (!res.ok && res.status !== 404) throw await failure(res, "Couldn't delete the handout");
   lsRemove(handoutKey(deckId));
 }

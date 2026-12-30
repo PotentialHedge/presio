@@ -3,10 +3,10 @@ import express from "express";
 import request from "supertest";
 import type os from "node:os";
 import type { Server } from "socket.io";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "./local/sqlClient.js";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
-import { FakeSupabase } from "./test/fakeSupabase.js";
+import { FakeDb } from "./test/fakeDb.js";
 import { registerLanAddressRoute } from "./routes/lanAddress.js";
 import {
   addressFromEnv,
@@ -119,7 +119,8 @@ describe("GET /api/lan-address", () => {
     // a disclosure with no upside. NODE_ENV is "test" here, so devOrLocal is
     // false and the route falls through to the /api JSON 404.
     const app = createApp({
-      supabase: new FakeSupabase([]) as unknown as SupabaseClient,
+      db: new FakeDb([]) as unknown as Db,
+      accounts: null,
       io: fakeIo,
       site: nodeSite,
     });

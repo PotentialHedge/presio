@@ -8,7 +8,7 @@ import { allowJoin, controllerOnly, SESSION_ID_RE } from "./guards.js";
 import type { SocketDeps } from "./state.js";
 import type { PluginPresence } from "./plugins.js";
 
-export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: PluginPresence) {
+export function sessionHandlers({ io, db, state }: SocketDeps, presence: PluginPresence) {
   const { controllers, blankedSessions, zoomedSessions } = state;
 
   // Tail of each session's in-flight current_slide write, so overlapping
@@ -37,7 +37,7 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
 
       let data;
       try {
-        ({ data } = await supabase
+        ({ data } = await db
           .from("sessions")
           .select("current_slide, total_slides, controller_token, pdf_path, filename, local")
           .eq("id", sessionId)
@@ -85,7 +85,7 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
         filename: data.filename,
         // Where the deck is now: whoever reconnects may have missed a new one.
         // A URL-backed deck has no file here, and keeps its address.
-        ...(data.pdf_path && !data.local ? { pdfUrl: deckUrl(supabase, data.pdf_path) } : {}),
+        ...(data.pdf_path && !data.local ? { pdfUrl: deckUrl(db, data.pdf_path) } : {}),
       });
       socket.emit("plugins_state", presence.pluginsState(sessionId));
       // The controller starts from who's running which plugin (presio.viewers).
@@ -107,7 +107,7 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
       const pending = pendingSlideWrites.get(sessionId) ?? Promise.resolve();
       const write = pending
         .then(async () => {
-          await supabase
+          await db
             .from("sessions")
             .update({ current_slide: slideNumber })
             .eq("id", sessionId);
@@ -135,7 +135,7 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
       if (!isValidTotalSlides(totalSlides)) return;
       await setRoomTotalSlides(sessionId, totalSlides);
       io.to(sessionId).emit("total_slides_update", { totalSlides });
-      const { error } = await supabase.from("sessions").update({ total_slides: totalSlides }).eq("id", sessionId);
+      const { error } = await db.from("sessions").update({ total_slides: totalSlides }).eq("id", sessionId);
       if (error) console.warn(`Couldn't store session ${sessionId}'s page count:`, error.message);
     }));
 

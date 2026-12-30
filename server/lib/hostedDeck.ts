@@ -2,7 +2,7 @@
 // controller token and passphrase. POST /api/sessions/:id/pdf and
 // POST /api/present's update mode both land here.
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "../local/sqlClient.js";
 import type { Server } from "socket.io";
 import { deckUrl, discardDeckFile, keepDeckFile, pruneOldVersions, retireDeckFile, storeDeckFile } from "./deckFiles.js";
 import { forgetDeckRetained, type SocketState } from "../socket/index.js";
@@ -33,38 +33,35 @@ type Replaced = { ok: true; pdfUrl: string } | { ok: false; status: number; erro
  * count (and title, when given) and the current slide clamped into range.
  */
 export async function replaceHostedPdf(
-  supabase: SupabaseClient,
+  db: Db,
   row: { id: string; pdf_path: string; current_slide: number | null },
   upload: { buffer: Buffer; totalSlides: number; filename?: string },
 ): Promise<Replaced> {
-  const path = await storeDeckFile(supabase, row.id, upload.buffer);
-  if (!path || !(await retireDeckFile(supabase, row.id, row.pdf_path))) {
-    if (path) await discardDeckFile(supabase, path);
+  const path = await storeDeckFile(db, row.id, upload.buffer);
+  if (!path || !(await retireDeckFile(db, row.id, row.pdf_path))) {
+    if (path) await discardDeckFile(db, path);
     return { ok: false, status: 500, error: "Failed to save PDF" };
   }
 
   // Only while the session is live and the deck still the one we saw: it may
   // have ended, or been replaced by someone else, during the upload.
-  const { error, count } = await supabase
+  const { error, count } = await db
     .from("sessions")
-    .update(
-      {
-        pdf_path: path,
-        total_slides: upload.totalSlides,
-        current_slide: clampSlide(row.current_slide, upload.totalSlides),
-        ...(upload.filename ? { filename: upload.filename } : {}),
-      },
-      { count: "exact" },
-    )
+    .update({
+      pdf_path: path,
+      total_slides: upload.totalSlides,
+      current_slide: clampSlide(row.current_slide, upload.totalSlides),
+      ...(upload.filename ? { filename: upload.filename } : {}),
+    })
     .eq("id", row.id)
     .eq("pdf_path", row.pdf_path)
     .neq("status", "expired");
   if (error) return { ok: false, status: 500, error: "Failed to update session" };
   if (!count) {
-    await discardDeckFile(supabase, path);
+    await discardDeckFile(db, path);
     return { ok: false, status: 409, error: "The presentation ended or its deck changed during the upload. Try again." };
   }
-  await keepDeckFile(supabase, path);
-  await pruneOldVersions(supabase, row.id, path);
-  return { ok: true, pdfUrl: deckUrl(supabase, path) };
+  await keepDeckFile(db, path);
+  await pruneOldVersions(db, row.id, path);
+  return { ok: true, pdfUrl: deckUrl(db, path) };
 }

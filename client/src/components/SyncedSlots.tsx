@@ -16,7 +16,7 @@ export function SyncedSlots({ onFreed }: { onFreed: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
-    void listAccountSynced().then((list) => {
+    void listAccountSynced(true).then((list) => {
       if (!cancelled) setDecks(list);
     });
     return () => {

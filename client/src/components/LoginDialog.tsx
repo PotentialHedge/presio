@@ -2,140 +2,132 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogOverlay } from "@/components/ui/dialog-overlay";
 import { useAuth } from "@/hooks/useAuth";
+import { useBotCheck } from "@/hooks/useBotCheck";
+import { AuthError } from "@/lib/authApi";
+import { githubEnabled, signUpEnabled } from "@/lib/authMode";
 import { GitHubIcon } from "@/components/GitHubIcon";
 
+const INPUT =
+  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const LINK =
+  "text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 mx-auto block";
+
+/** Seconds before another code may be asked for. */
+const RESEND_AFTER = 60;
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
+
 export function LoginDialog({ onClose }: { onClose: () => void }) {
-  const { signInWithGitHub, signInWithPassword, signUp, resendConfirmation, resetPassword, verifyResetCode } = useAuth();
-  // "confirm": signed up, waiting on the confirmation email.
-  const [mode, setMode] = useState<"signin" | "signup" | "reset" | "confirm">("signin");
+  const { signInWithGitHub, signInWithPassword, signUp, requestCode, setPassword: confirmPassword } = useAuth();
+  const { ref: botCheckRef, check: checkBot } = useBotCheck();
+  // "forgot": asking for the address to mail a code to. "code": entering it.
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "code">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  // In "code": the password to set is the one just typed (a new account),
+  // rather than one still to choose (a forgotten one).
+  const [passwordChosen, setPasswordChosen] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [info, setInfo] = useState("");
-  // Seconds until another confirmation email may be requested. GoTrue refuses
-  // a resend within a minute of the last send anyway; this says so up front.
+  const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   useEffect(() => {
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [resendIn]);
-  // Reset flow: set once the email is sent; shows the one-time-code input.
-  const [resetSent, setResetSent] = useState(false);
-  const [resetCode, setResetCode] = useState("");
 
-  const submit = async () => {
+  const go = (next: typeof mode) => {
+    setMode(next);
     setError("");
-    setInfo("");
-    setLoading(true);
+    setCode("");
+  };
+
+  const awaitCode = (chosen: boolean) => {
+    go("code");
+    setPasswordChosen(chosen);
+    setResendIn(RESEND_AFTER);
+  };
+
+  const run = async (action: () => Promise<void>) => {
+    setError("");
+    setBusy(true);
     try {
-      if (mode === "signup") {
-        await signUp(email, password);
-        // A dedicated step rather than a line of text under the login form:
-        // people who never saw the email kept signing up again (one did four
-        // times, under three addresses, in nine minutes).
-        setMode("confirm");
-        setResendIn(60);
-      } else if (mode === "reset") {
-        if (resetSent) {
-          // Verifying the emailed code starts the recovery session; the global
-          // "set a new password" dialog takes over from here.
-          await verifyResetCode(email, resetCode.trim());
-          onClose();
-        } else {
-          await resetPassword(email);
-          setResetSent(true);
-          setInfo("If an account exists for that address, an email is on its way. Follow its link, or enter the code from it below.");
-        }
-      } else {
-        await signInWithPassword(email, password);
-        onClose();
-      }
+      await action();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Authentication failed");
+      setError(messageOf(e));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const resend = async () => {
-    setError("");
-    setInfo("");
-    try {
-      await resendConfirmation(email);
-      setResendIn(60);
-      setInfo("Sent again.");
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Couldn't resend the email");
-    }
-  };
+  const submit = () =>
+    run(async () => {
+      if (mode === "signup") {
+        await signUp(email, password, await checkBot());
+        awaitCode(true);
+      } else if (mode === "forgot") {
+        await requestCode(email, await checkBot());
+        setPassword("");
+        awaitCode(false);
+      } else if (mode === "code") {
+        await confirmPassword(email, code.trim(), password);
+        // The code is used up now, so whatever goes wrong from here is for the
+        // login form.
+        go("signin");
+        await signInWithPassword(email, password, await checkBot());
+        onClose();
+      } else {
+        try {
+          await signInWithPassword(email, password, await checkBot());
+          onClose();
+        } catch (e) {
+          if (!(e instanceof AuthError) || e.code !== "EMAIL_NOT_VERIFIED" || !signUpEnabled) throw e;
+          // Signed up earlier and never entered the code: carry on from there.
+          await requestCode(email, await checkBot());
+          awaitCode(true);
+        }
+      }
+    });
 
-  // Logging in before confirming fails with GoTrue's "Email not confirmed".
-  const unconfirmed = mode === "signin" && /not confirmed/i.test(error);
+  const resend = () =>
+    run(async () => {
+      await requestCode(email, await checkBot());
+      setCode("");
+      setResendIn(RESEND_AFTER);
+    });
 
-  const github = async () => {
-    setError("");
-    try {
-      // No explicit target: the provider defaults to the current page with the
-      // hash stripped (a stray `#` corrupts GoTrue's token fragment).
-      await signInWithGitHub();
-      // Redirects away; nothing more to do here.
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "GitHub sign-in failed");
-    }
-  };
-
-  if (mode === "confirm") {
-    return (
-      <DialogOverlay onClose={onClose} maxWidth="max-w-xs">
-        <div className="space-y-2 text-center">
-          <h2 className="text-lg font-semibold">Check your email</h2>
-          <p className="text-sm">
-            We sent a confirmation link to <span className="font-medium break-all">{email}</span>. Open it, then log in.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Nothing after a minute? Look in your spam folder or resend it. If the address above has a typo, sign up
-            again with the right one.
-          </p>
-        </div>
-        {error && <p className="text-sm text-destructive text-center">{error}</p>}
-        {info && <p className="text-sm text-muted-foreground text-center">{info}</p>}
-        <div className="space-y-2">
-          <Button className="w-full" onClick={() => { setMode("signin"); setError(""); setInfo(""); }}>
-            I've confirmed: log in
-          </Button>
-          <Button variant="outline" className="w-full" disabled={resendIn > 0} onClick={resend}>
-            {resendIn > 0 ? `Resend email (${resendIn}s)` : "Resend email"}
-          </Button>
-        </div>
-        <button
-          type="button"
-          onClick={() => { setMode("signup"); setEmail(""); setError(""); setInfo(""); }}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 mx-auto block"
-        >
-          Use a different email
-        </button>
-      </DialogOverlay>
-    );
-  }
+  const ready = {
+    signin: !!email && !!password,
+    signup: !!email && !!password,
+    forgot: !!email,
+    code: !!code.trim() && !!password,
+  }[mode];
 
   return (
     <DialogOverlay onClose={onClose} maxWidth="max-w-xs">
       <div className="space-y-1 text-center">
         <h2 className="text-lg font-semibold">
-          {mode === "signup" ? "Create account" : mode === "reset" ? "Reset password" : "Log in"}
+          {{ signin: "Log in", signup: "Create account", forgot: "Reset password", code: "Check your email" }[mode]}
         </h2>
         <p className="text-xs text-muted-foreground">
-          {mode === "reset"
-            ? "Enter your email and we'll send you a reset link and code."
-            : "Log in to share presentations online across devices."}
+          {mode === "code" ? (
+            <>
+              {passwordChosen ? "We sent a code to " : "If there's an account for it, we sent a code to "}
+              <span className="font-medium text-foreground break-all">{email}</span>. Nothing after a minute? Look in
+              your spam folder.
+            </>
+          ) : mode === "forgot" ? (
+            "Enter your email and we'll send you a code to set a new password with."
+          ) : (
+            "Log in to share presentations online across devices."
+          )}
         </p>
       </div>
 
-      {mode !== "reset" && (
+      {githubEnabled && (mode === "signin" || mode === "signup") && (
         <>
-          <Button variant="outline" className="w-full" onClick={github}>
+          <Button variant="outline" className="w-full" disabled={busy} onClick={() => run(signInWithGitHub)}>
             <GitHubIcon />
             Continue with GitHub
           </Button>
@@ -151,77 +143,81 @@ export function LoginDialog({ onClose }: { onClose: () => void }) {
         </>
       )}
 
-      <div className="space-y-2">
+      <form
+        className="space-y-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !busy) void submit();
+        }}
+      >
+        {/* Kept for password managers while the code is entered, which save the
+            password under it. */}
         <input
           type="email"
           placeholder="Email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          autoComplete="email"
+          onChange={(e) => setEmail(e.target.value.trim())}
+          className={mode === "code" ? "hidden" : INPUT}
+          readOnly={mode === "code"}
+          autoComplete="username"
         />
-        {mode !== "reset" && (
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && email && password) submit(); }}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-          />
-        )}
-        {mode === "reset" && resetSent && (
+        {mode === "code" && (
           <input
             type="text"
             inputMode="numeric"
             placeholder="Code from the email"
-            value={resetCode}
-            onChange={(e) => setResetCode(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && resetCode) submit(); }}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-center font-mono tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className={`${INPUT} text-center font-mono tracking-widest`}
             autoComplete="one-time-code"
             autoFocus
           />
         )}
+        {mode !== "forgot" && !(mode === "code" && passwordChosen) && (
+          <input
+            type="password"
+            placeholder={mode === "signin" ? "Password" : mode === "signup" ? "Password (8 characters or more)" : "New password (8 characters or more)"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={INPUT}
+            autoComplete={mode === "signin" ? "current-password" : "new-password"}
+          />
+        )}
+        <div ref={botCheckRef} className="flex justify-center empty:hidden" />
         {error && <p className="text-sm text-destructive">{error}</p>}
-        {unconfirmed && (
-          <Button variant="outline" className="w-full" disabled={resendIn > 0} onClick={resend}>
-            {resendIn > 0 ? `Resend confirmation email (${resendIn}s)` : "Resend confirmation email"}
+        <Button type="submit" className="w-full" disabled={!ready || busy}>
+          {busy
+            ? "Please wait…"
+            : { signin: "Log in", signup: "Sign up", forgot: "Send code", code: passwordChosen ? "Confirm" : "Set password" }[mode]}
+        </Button>
+        {mode === "code" && (
+          <Button type="button" variant="outline" className="w-full" disabled={resendIn > 0 || busy} onClick={resend}>
+            {resendIn > 0 ? `Send another code (${resendIn}s)` : "Send another code"}
           </Button>
         )}
-        {info && <p className="text-sm text-muted-foreground">{info}</p>}
-        <Button
-          className="w-full"
-          disabled={!email || (mode !== "reset" && !password) || (mode === "reset" && resetSent && !resetCode) || loading}
-          onClick={submit}
-        >
-          {loading
-            ? "Please wait…"
-            : mode === "signup"
-              ? "Sign up"
-              : mode === "reset"
-                ? resetSent ? "Verify code" : "Send reset email"
-                : "Log in"}
-        </Button>
-      </div>
+      </form>
 
-      {mode === "signin" && (
-        <button
-          type="button"
-          onClick={() => { setMode("reset"); setResetSent(false); setResetCode(""); setError(""); setInfo(""); }}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 mx-auto block"
-        >
+      {signUpEnabled && mode === "signin" && (
+        <button type="button" onClick={() => go("forgot")} className={LINK}>
           Forgot password?
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setResetSent(false); setResetCode(""); setError(""); setInfo(""); }}
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 mx-auto block"
-      >
-        {mode === "signin" ? "Need an account? Sign up" : "Already have an account? Log in"}
-      </button>
+      {signUpEnabled && (
+        <button
+          type="button"
+          onClick={() => {
+            if (mode === "code") setEmail("");
+            go(mode === "signin" ? "signup" : mode === "code" && passwordChosen ? "signup" : "signin");
+          }}
+          className={LINK}
+        >
+          {mode === "signin"
+            ? "Need an account? Sign up"
+            : mode === "code"
+              ? "Use a different email"
+              : "Already have an account? Log in"}
+        </button>
+      )}
     </DialogOverlay>
   );
 }

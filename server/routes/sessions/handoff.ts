@@ -3,7 +3,7 @@
 // the server copy removed.
 
 import type express from "express";
-import { resolveOptionalUserId } from "../../auth.js";
+import { currentUser } from "../../auth.js";
 import { baseUrl } from "../../lib/baseUrl.js";
 import { createPresentHandoff, handoffTokenFrom, updatePresentDeck } from "../../lib/presentHandoff.js";
 import { trackServer } from "../../lib/analytics.js";
@@ -26,7 +26,7 @@ function filenameHeaders(filename: string): { disposition: string; encoded: stri
   return { disposition: `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${encoded}.pdf`, encoded };
 }
 
-export function registerHandoffRoutes(app: express.Express, { supabase, io, socketState }: RouteDeps) {
+export function registerHandoffRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
   /**
    * POST /api/present — upload a PDF; get a URL that opens a local presentation
    * (skips share). The PDF is staged briefly, then moved into the browser.
@@ -71,7 +71,7 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
         });
         return;
       }
-      const result = await updatePresentDeck(supabase, {
+      const result = await updatePresentDeck(db, {
         sessionId,
         token,
         buffer: file.buffer,
@@ -96,8 +96,8 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
       return;
     }
 
-    const userId = await resolveOptionalUserId(supabase, req);
-    const result = await createPresentHandoff(supabase, {
+    const userId = (await currentUser(req))?.id ?? null;
+    const result = await createPresentHandoff(db, {
       buffer: file.buffer,
       originalName: file.originalname,
       userId,
@@ -119,7 +119,7 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
 
   // Download a staged handoff PDF (token required). Does not delete yet.
   app.get("/api/sessions/:id/handoff", async (req, res) => {
-    const row = await loadControlledSession(supabase, req, res, "id, local, pdf_path, controller_token, filename, total_slides", {
+    const row = await loadControlledSession(db, req, res, "id, local, pdf_path, controller_token, filename, total_slides", {
       token: handoffTokenFrom(req),
     });
     if (!row) return;
@@ -128,7 +128,7 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
       return;
     }
 
-    const { data: blob, error } = await supabase.storage.from("presentations").download(row.pdf_path);
+    const { data: blob, error } = await db.storage.from("presentations").download(row.pdf_path);
     if (error || !blob) {
       res.status(404).json({ error: "PDF not found" });
       return;
@@ -144,7 +144,7 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
 
   // After the browser has stored the PDF in IndexedDB, clear the server copy.
   app.post("/api/sessions/:id/handoff/complete", async (req, res) => {
-    const row = await loadControlledSession(supabase, req, res, "id, local, pdf_path, controller_token", {
+    const row = await loadControlledSession(db, req, res, "id, local, pdf_path, controller_token", {
       token: handoffTokenFrom(req),
     });
     if (!row) return;
@@ -153,8 +153,8 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
       return;
     }
     if (row.pdf_path) {
-      await supabase.storage.from("presentations").remove([row.pdf_path]);
-      await supabase.from("sessions").update({ pdf_path: "" }).eq("id", row.id);
+      await db.storage.from("presentations").remove([row.pdf_path]);
+      await db.from("sessions").update({ pdf_path: "" }).eq("id", row.id);
     }
     res.json({ ok: true });
   });

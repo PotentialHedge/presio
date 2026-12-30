@@ -19,11 +19,11 @@ function originOf(envUrl: string | undefined): string {
   }
 }
 
-// Content-Security-Policy directives. Allows the Supabase API/storage, optional
-// analytics, and websockets. Media players (YouTube, Vimeo) run in the media
+// Content-Security-Policy directives. Allows optional analytics, the bot check on
+// signing in where it is set up, and websockets. Media players (YouTube, Vimeo) run in the media
 // plugin's frame, under PLUGIN_FRAME_CSP below, not in the app's own page.
 export function buildCspDirectives() {
-  const supabaseHost = originOf(process.env.SUPABASE_URL);
+  const turnstile = process.env.TURNSTILE_SITE_KEY ? ["https://challenges.cloudflare.com"] : [];
   const analyticsHost = originOf(process.env.ANALYTICS_URL);
   return {
     ...helmet.contentSecurityPolicy.getDefaultDirectives(),
@@ -35,8 +35,8 @@ export function buildCspDirectives() {
     // invisible in dev, where Vite serves the page without this CSP — so it
     // only ever shows up on a deployed origin. It permits WebAssembly
     // compilation, not JavaScript eval(): 'unsafe-eval' is still not granted.
-    "script-src": ["'self'", "'wasm-unsafe-eval'", ...(analyticsHost ? [analyticsHost] : [])],
-    "frame-src": ["'self'"],
+    "script-src": ["'self'", "'wasm-unsafe-eval'", ...(analyticsHost ? [analyticsHost] : []), ...turnstile],
+    "frame-src": ["'self'", ...turnstile],
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "media-src": ["'self'", "blob:", "https:"],
     // `https:` lets the client fetch externally-hosted PDFs ("bring your own
@@ -45,7 +45,7 @@ export function buildCspDirectives() {
     // The loopback origins let a presenter load a plugin they're developing
     // from their own dev server (Settings → Plugins → dev URL) against any
     // Presio deployment, the way a VS Code extension is run from source.
-    "connect-src": ["'self'", "blob:", "data:", "ws:", "wss:", "https:", "http://localhost:*", "http://127.0.0.1:*", ...(supabaseHost ? [supabaseHost] : [])],
+    "connect-src": ["'self'", "blob:", "data:", "ws:", "wss:", "https:", "http://localhost:*", "http://127.0.0.1:*"],
     "worker-src": ["'self'", "blob:"],
     "upgrade-insecure-requests": null,
   };
@@ -54,8 +54,7 @@ export function buildCspDirectives() {
 /** The app-wide security headers. */
 export function securityHeaders() {
   return helmet({
-    // The CSP allows the Supabase API/storage and websocket connections
-    // (plugins get their own, below).
+    // Plugins get their own policy, below.
     contentSecurityPolicy: { directives: buildCspDirectives() },
     crossOriginEmbedderPolicy: false,
     // YouTube (esp. the JS API / nocookie player, in the media plugin's

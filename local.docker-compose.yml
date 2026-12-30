@@ -1,15 +1,5 @@
-# Fully local / offline Presio — a single container, no Supabase, no .env.
-#
-# Addresses https://github.com/PotentialHedge/presio/issues/2: the root
-# docker-compose.yml is the full self-hosted stack (Supabase + Traefik +
-# MinIO + analytics/uptime), which is deployment-only baggage if all you want
-# is to present PDFs on your own machine or LAN. In PRESIO_MODE=local the
-# server swaps Supabase for a bundled SQLite database and filesystem storage
-# (see server/local/), so there's nothing else to run.
-#
-# Login/sync-by-account is unavailable in this mode (there's no auth provider
-# to back it) — everything runs anonymous, which is enough for local
-# presenting, handoff links, and LAN sync between the controller and viewers.
+# Presio on this machine or network: a single container, no accounts, no .env.
+# For a server with accounts, see deploy/README.md.
 #
 # Nothing to clone — this file is all you need, and it pulls a prebuilt image:
 #
@@ -56,12 +46,6 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile
-      # Built without Supabase config so the client's login UI talks to
-      # nothing real; PRESIO_MODE=local makes the server side fully anonymous
-      # to match (see client/src/lib/supabaseClient.ts's placeholder fallback).
-      args:
-        VITE_SUPABASE_URL: ""
-        VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ""
     container_name: presio-local
     restart: unless-stopped
     ports:

@@ -8,14 +8,14 @@ import { endSessions } from "../../lib/sessionLifecycle.js";
 import { generatePassphrase } from "../../lib/sessionRows.js";
 import type { RouteDeps } from "./index.js";
 
-export function registerAccessRoutes(app: express.Express, { supabase, io, socketState }: RouteDeps) {
+export function registerAccessRoutes(app: express.Express, { db, io, socketState }: RouteDeps) {
   // Mint — or hand back — the shared-control passphrase. It is created on first
   // need rather than at session creation: most decks are never co-presented,
   // and a deck that was never shared has no row to hold one. Same
   // authorization as the other presenter-side writes: the controller token
   // this browser holds, or (hosted only) the logged-in owner.
   app.post("/api/sessions/:id/passphrase", async (req, res) => {
-    const row = await loadControlledSession(supabase, req, res, "id, controller_token, passphrase, user_id", { owner: true });
+    const row = await loadControlledSession(db, req, res, "id, controller_token, passphrase, user_id", { owner: true });
     if (!row) return;
 
     if (row.passphrase) {
@@ -24,7 +24,7 @@ export function registerAccessRoutes(app: express.Express, { supabase, io, socke
     }
 
     const passphrase = generatePassphrase();
-    const { error } = await supabase.from("sessions").update({ passphrase }).eq("id", row.id);
+    const { error } = await db.from("sessions").update({ passphrase }).eq("id", row.id);
     if (error) {
       res.status(500).json({ error: "Failed to create passphrase" });
       return;
@@ -39,7 +39,7 @@ export function registerAccessRoutes(app: express.Express, { supabase, io, socke
       return;
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("sessions")
       .select("controller_token, passphrase")
       .eq("id", req.params.id)
@@ -63,9 +63,9 @@ export function registerAccessRoutes(app: express.Express, { supabase, io, socke
 
   // Only the controller (who holds the token) may end a presentation.
   app.delete("/api/sessions/:id", async (req, res) => {
-    const row = await loadControlledSession(supabase, req, res, "id, pdf_path, controller_token", { activeOnly: false });
+    const row = await loadControlledSession(db, req, res, "id, pdf_path, controller_token", { activeOnly: false });
     if (!row) return;
-    await endSessions({ supabase, io, socketState }, [row]);
+    await endSessions({ db, io, socketState }, [row]);
     res.json({ ok: true });
   });
 }
