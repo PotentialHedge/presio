@@ -16,7 +16,7 @@ import { MAX_PDF_BYTES } from "../validation.js";
  * problem to retry, not a server fault. Answer 400 with a usable message.
  */
 export function uploadField(field: string, maxBytes = MAX_PDF_BYTES): express.RequestHandler {
-  const handler = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single(field);
+  const handler = multer({ storage: multer.memoryStorage(), defParamCharset: "utf8", limits: { fileSize: maxBytes } }).single(field);
   return (req, res, next) =>
     handler(req, res, (err: unknown) => {
       if (!err) return next();
