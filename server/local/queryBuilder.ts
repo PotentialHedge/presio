@@ -2,11 +2,17 @@
 // the routes actually call (see server/test/fakeSupabase.ts for the in-memory
 // equivalent used by tests) — .select/.insert/.update/.upsert with
 // .eq/.neq/.gt/.lt/.in filters and an optional .single(), backed by a real
-// better-sqlite3 database instead of an in-memory array. Values are always
+// SQLite database instead of an in-memory array: better-sqlite3 in local mode,
+// D1 on Workers (worker/src/storage.ts). Values are always
 // bound as parameters; table and column names are interpolated, which is only
 // safe because every one of them is a literal in our own route code. Never
 // pass a caller-supplied string as a table or column name.
-import type Database from "better-sqlite3";
+
+/** The database underneath: throws, or rejects, when a statement fails. */
+export interface SqlDriver {
+  all(sql: string, params: unknown[]): Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
+  run(sql: string, params: unknown[]): void | Promise<void>;
+}
 
 type Op = "eq" | "neq" | "gt" | "lt" | "in";
 interface Filter {
@@ -42,8 +48,9 @@ const UNIQUE_VIOLATION = "23505";
 
 function toPostgrestError(err: unknown): { message: string; code?: string } {
   const message = (err as Error).message;
-  const sqliteCode = (err as { code?: string }).code ?? "";
-  if (sqliteCode.startsWith("SQLITE_CONSTRAINT_UNIQUE") || sqliteCode.startsWith("SQLITE_CONSTRAINT_PRIMARYKEY")) {
+  // SQLite's own words for a unique or primary key violation, which D1 passes on
+  // inside a message of its own.
+  if (message.includes("UNIQUE constraint failed")) {
     return { message, code: UNIQUE_VIOLATION };
   }
   return { message };
@@ -63,7 +70,7 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
   private selectCols = "*";
 
   constructor(
-    private db: Database.Database,
+    private db: SqlDriver,
     private table: string,
     private kind: Kind,
     private payload?: Record<string, unknown> | Record<string, unknown>[],
@@ -122,15 +129,16 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
     return { sql: `WHERE ${parts.join(" AND ")}`, params };
   }
 
-  private run(): { data: unknown; error: unknown; count?: number } {
+  private async run(): Promise<{ data: unknown; error: unknown; count?: number }> {
     try {
       if (this.kind === "insert") {
         const rows = Array.isArray(this.payload) ? this.payload : [this.payload as Record<string, unknown>];
         for (const row of rows) {
           const cols = Object.keys(row);
-          this.db
-            .prepare(`INSERT INTO ${this.table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
-            .run(...cols.map((c) => toSqlValue(c, row[c])));
+          await this.db.run(
+            `INSERT INTO ${this.table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`,
+            cols.map((c) => toSqlValue(c, row[c]))
+          );
         }
         return { data: null, error: null };
       }
@@ -144,12 +152,11 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
           this.upsertOpts?.ignoreDuplicates || !updateCols.length
             ? "DO NOTHING"
             : `DO UPDATE SET ${updateCols.map((c) => `${c} = excluded.${c}`).join(", ")}`;
-        this.db
-          .prepare(
-            `INSERT INTO ${this.table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")}) ` +
-              `ON CONFLICT (${conflictCol}) ${action}`
-          )
-          .run(...cols.map((c) => toSqlValue(c, row[c])));
+        await this.db.run(
+          `INSERT INTO ${this.table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")}) ` +
+            `ON CONFLICT (${conflictCol}) ${action}`,
+          cols.map((c) => toSqlValue(c, row[c]))
+        );
         return { data: null, error: null };
       }
 
@@ -159,26 +166,25 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
         const row = this.payload as Record<string, unknown>;
         const cols = Object.keys(row);
         const set = cols.map((c) => `${c} = ?`).join(", ");
-        this.db
-          .prepare(`UPDATE ${this.table} SET ${set} ${where}`)
-          .run(...cols.map((c) => toSqlValue(c, row[c])), ...params);
+        await this.db.run(`UPDATE ${this.table} SET ${set} ${where}`, [
+          ...cols.map((c) => toSqlValue(c, row[c])),
+          ...params,
+        ]);
         return { data: null, error: null };
       }
 
       if (this.kind === "delete") {
-        this.db.prepare(`DELETE FROM ${this.table} ${where}`).run(...params);
+        await this.db.run(`DELETE FROM ${this.table} ${where}`, params);
         return { data: null, error: null };
       }
 
       // select
       if (this.wantCount) {
-        const row = this.db.prepare(`SELECT COUNT(*) as c FROM ${this.table} ${where}`).get(...params) as { c: number };
-        return { data: null, error: null, count: row.c };
+        const [row] = await this.db.all(`SELECT COUNT(*) as c FROM ${this.table} ${where}`, params);
+        return { data: null, error: null, count: row.c as number };
       }
       const colSql = this.selectCols === "*" ? "*" : this.selectCols;
-      const rows = (this.db.prepare(`SELECT ${colSql} FROM ${this.table} ${where}`).all(...params) as Record<string, unknown>[]).map(
-        fromSqlRow
-      );
+      const rows = (await this.db.all(`SELECT ${colSql} FROM ${this.table} ${where}`, params)).map(fromSqlRow);
       if (this.wantSingle) {
         return rows.length ? { data: rows[0], error: null } : { data: null, error: { message: "No rows found" } };
       }
@@ -192,6 +198,6 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
     onfulfilled?: ((value: { data: unknown; error: unknown; count?: number }) => R1 | PromiseLike<R1>) | null,
     onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null
   ): PromiseLike<R1 | R2> {
-    return Promise.resolve(this.run()).then(onfulfilled, onrejected);
+    return this.run().then(onfulfilled, onrejected);
   }
 }

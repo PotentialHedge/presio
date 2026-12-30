@@ -5,10 +5,8 @@ import type express from "express";
 import multer from "multer";
 import { MAX_PDF_BYTES } from "../validation.js";
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PDF_BYTES } });
-
 /**
- * One uploaded file in `field`, with multer's failures answered.
+ * One uploaded file in `field`, of up to `maxBytes`, with multer's failures answered.
  *
  * Multer/busboy failures are otherwise unhandled: they carry no `status`, so
  * they fall past the body-parser handler in app.ts to the terminal one, which
@@ -17,14 +15,14 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX
  * the Blob it was streaming couldn't be read — which is the uploader's
  * problem to retry, not a server fault. Answer 400 with a usable message.
  */
-export function uploadField(field: string): express.RequestHandler {
-  const handler = upload.single(field);
+export function uploadField(field: string, maxBytes = MAX_PDF_BYTES): express.RequestHandler {
+  const handler = multer({ storage: multer.memoryStorage(), defParamCharset: "utf8", limits: { fileSize: maxBytes } }).single(field);
   return (req, res, next) =>
     handler(req, res, (err: unknown) => {
       if (!err) return next();
       const code = (err as { code?: string }).code;
       if (code === "LIMIT_FILE_SIZE") {
-        res.status(413).json({ error: `PDF exceeds the ${MAX_PDF_BYTES / 1024 / 1024}MB limit` });
+        res.status(413).json({ error: `PDF exceeds the ${maxBytes / 1024 / 1024}MB limit` });
         return;
       }
       console.error(`Upload failed for ${req.method} ${req.path}:`, err);

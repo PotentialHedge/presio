@@ -21,6 +21,18 @@
     "html_handling": "none",
     "not_found_handling": "none"
   },
+  // Both are created by infra/main.tf.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "presio",
+      "database_id": "a1d55525-c953-44ad-b1ba-8f42f242ff87",
+      "migrations_dir": "../server/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-files", "jurisdiction": "eu" }],
+  // The cleanup server/index.ts runs on a timer.
+  "triggers": { "crons": ["17 * * * *"] },
   "version_metadata": { "binding": "VERSION" },
   "vars": {
     "NODE_ENV": "production",

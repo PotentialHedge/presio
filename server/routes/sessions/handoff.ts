@@ -9,6 +9,7 @@ import { createPresentHandoff, handoffTokenFrom, updatePresentDeck } from "../..
 import { trackServer } from "../../lib/analytics.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { isPdfUpload, singleField, uploadField } from "../../lib/upload.js";
+import { MAX_AGENT_PDF_BYTES } from "../../../shared/limits.js";
 import type { RouteDeps } from "./index.js";
 
 /**
@@ -38,7 +39,7 @@ export function registerHandoffRoutes(app: express.Express, { supabase, io, sock
    * existing presentation's deck instead of creating one — the response keeps
    * the same id/link and no extra concurrent slot is used.
    */
-  app.post("/api/present", uploadField("file"), async (req, res) => {
+  app.post("/api/present", uploadField("file", MAX_AGENT_PDF_BYTES), async (req, res) => {
     const file = req.file;
     if (!file) {
       res.status(400).json({ error: 'Missing "file" field (multipart/form-data)' });

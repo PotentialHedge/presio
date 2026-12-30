@@ -6,6 +6,7 @@
 import fs from "fs";
 import path from "path";
 import { localBlobsDir } from "./paths.js";
+import type { Bucket } from "./sqlClient.js";
 
 function resolvePath(bucket: string, objectPath: string): string {
   const dir = path.join(localBlobsDir(), bucket);
@@ -18,7 +19,7 @@ function resolvePath(bucket: string, objectPath: string): string {
   return full;
 }
 
-export function createBucket(bucket: string) {
+export function createBucket(bucket: string): Bucket {
   return {
     async upload(objectPath: string, buffer: Buffer): Promise<{ data: { path: string } | null; error: { message: string } | null }> {
       try {

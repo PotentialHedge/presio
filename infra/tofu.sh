@@ -25,7 +25,4 @@ export TF_VAR_account_id=$CLOUDFLARE_ACCOUNT_ID
 export TF_DATA_DIR=.terraform/$environment
 
 tofu init -input=false -var-file="$environment.tfvars" >&2
-case $command in
-  plan | apply | destroy | import | refresh | console) exec tofu "$command" -var-file="$environment.tfvars" "$@" ;;
-  *) exec tofu "$command" "$@" ;;
-esac
+exec tofu "$command" -var-file="$environment.tfvars" "$@"

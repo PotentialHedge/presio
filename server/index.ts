@@ -7,8 +7,7 @@ import { nodeSite } from "./lib/nodeSite.js";
 import { getAllowedOrigins } from "./security.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
-import { endSessions } from "./lib/sessionLifecycle.js";
-import { sweepExpiredHandouts } from "./routes/handouts.js";
+import { cleanupExpired } from "./lib/cleanup.js";
 
 // Node would otherwise exit, ending every live session over one failed promise.
 process.on("unhandledRejection", (err) => console.error("Unhandled rejection:", err));
@@ -30,29 +29,13 @@ registerSocketHandlers(io, supabase, socketState);
 
 // --- Cleanup expired sessions (every hour) ---
 
-async function cleanupExpired() {
-  // Only pick up sessions that are still active but past their expiry; rows
-  // already marked 'expired' have been handled, so skip them.
-  const { data: expired } = await supabase
-    .from("sessions")
-    .select("id, pdf_path")
-    .neq("status", "expired")
-    .lt("expires_at", new Date().toISOString());
-
-  if (expired?.length) {
-    await endSessions({ supabase, io, socketState }, expired);
-    console.log(`Expired ${expired.length} session(s)`);
-  }
-
-  const handouts = await sweepExpiredHandouts(supabase);
-  if (handouts) console.log(`Expired ${handouts} handout(s)`);
-}
+const cleanup = () => cleanupExpired({ supabase, io, socketState });
 
 // Run once at startup (the interval otherwise waits a full hour first), then
 // hourly. Guard so a transient failure doesn't crash boot.
-cleanupExpired().catch((err) => console.error("Initial cleanup failed:", err));
+cleanup().catch((err) => console.error("Initial cleanup failed:", err));
 setInterval(() => {
-  cleanupExpired().catch((err) => console.error("Cleanup failed:", err));
+  cleanup().catch((err) => console.error("Cleanup failed:", err));
 }, 60 * 60 * 1000);
 
 // --- Start ---

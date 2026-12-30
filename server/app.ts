@@ -19,12 +19,13 @@ import { registerHandoutRoutes } from "./routes/handouts.js";
 import { registerUnavailableRoutes } from "./routes/unavailable.js";
 import type { SocketState } from "./socket/index.js";
 import { APP_VERSION, isTestSite } from "./version.js";
+import { MAX_MCP_PDF_BYTES } from "../shared/limits.js";
 import { PROTOCOL } from "../shared/protocol.js";
 
 export interface AppDeps {
-  /** Null, with `io`, on a server that has no database, files or live
-   *  sessions yet (worker/): what needs them says so (routes/unavailable.ts). */
-  supabase: SupabaseClient | null;
+  supabase: SupabaseClient;
+  /** Null on a server without live sessions and accounts yet (worker/): what
+   *  needs them says so (routes/unavailable.ts). */
   io: Server | null;
   socketState?: SocketState;
   site: Site;
@@ -93,12 +94,12 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
   // HTTP, so it never passed through the limiter at all — see socket/guards.ts.
 
   // The MCP tools (present_pdf / check_pdf) take the PDF base64-encoded inside
-  // the JSON-RPC body, so /mcp needs a body limit in the same league as the
-  // 50MB multipart cap on /api/present — base64 inflates by 4/3, hence 70mb.
+  // the JSON-RPC body, so /mcp needs room for MAX_MCP_PDF_BYTES — base64
+  // inflates by 4/3 — and the rest of the message.
   // Under express.json()'s 100kb default anything past ~75kB of PDF failed with
   // an HTML PayloadTooLargeError page, which MCP clients can't even parse as a
   // JSON-RPC error. Mounted before the global parser so it wins for this path.
-  app.use("/mcp", express.json({ limit: "70mb" }));
+  app.use("/mcp", express.json({ limit: Math.ceil((MAX_MCP_PDF_BYTES * 4) / 3) + 64 * 1024 }));
   app.use(express.json());
 
   // Body-parser failures (oversized payload, malformed JSON) otherwise fall
@@ -131,19 +132,18 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
   // swallowed by index.html.
   registerAgentDocRoutes(app, site);
 
-  if (supabase && io) {
-    registerSessionRoutes(app, { supabase, io, socketState });
+  if (!io) registerUnavailableRoutes(app);
+  registerSessionRoutes(app, { supabase, io, socketState });
+  if (io) {
     registerHandoutRoutes(app, supabase);
     if (socketState) {
       socketState.history.setBucket(supabase.storage.from("presentations") as unknown as HistoryBucket);
       registerHistoryRoutes(app, { supabase, history: socketState.history });
     }
     registerNewsletterRoutes(app, supabase);
-    registerCheckRoute(app);
-    registerMcpRoutes(app, supabase, { io, socketState, site });
-  } else {
-    registerUnavailableRoutes(app);
   }
+  registerCheckRoute(app);
+  registerMcpRoutes(app, supabase, { io, socketState, site });
   // Local/dev only: lets share surfaces resolve this machine's LAN address
   // instead of asking the presenter to type it (see lib/lanAddress.ts).
   registerLanAddressRoute(app, { enabled: devOrLocal });
@@ -211,7 +211,7 @@ export function createApp({ supabase, io, socketState, site }: AppDeps): express
     if (mirror) tags += `\n  <link rel="alternate" type="text/markdown" href="${base}${mirror}" />`;
     // Read by client/src/lib/siteMode.ts.
     if (isTestSite) tags += `\n  <meta name="presio-test-site" content="true" />`;
-    if (!supabase) tags += `\n  <meta name="presio-sharing" content="off" />`;
+    if (!io) tags += `\n  <meta name="presio-sharing" content="off" />`;
     const indexHtml = await site.indexHtml();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(indexHtml.replace("</head>", `${tags}\n</head>`));

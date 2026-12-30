@@ -3,15 +3,18 @@
 The Express app from `server/`, run by a Worker. `src/index.ts` stands where
 `server/index.ts` does on Node.
 
-**Not finished**: there is no database, file storage or live session here yet.
-Decks kept in the browser work; the routes that need the rest answer `501`
-(`server/routes/unavailable.ts`) and the page doesn't offer them. It is deployed
+**Not finished**: there are no live sessions or accounts here yet. Decks kept in
+the browser work, and so do `/api/present`, `/api/check` and MCP; the routes that
+share a deck answer `501` (`server/routes/unavailable.ts`) and the page doesn't
+offer them. It is deployed
 at [next.presio.xyz](https://next.presio.xyz) as a test version, which
 staging.presio.xyz and staging.presio.ch show too.
 
 | | |
 |---|---|
 | `src/static.ts` | The client's files and `/schema`, answered before Express, with byte ranges |
+| `src/storage.ts` | D1 and R2, behind the client local mode uses for SQLite and files |
+| `src/turn.ts` | One upload parsed at a time; the next gets `503` with `Retry-After` |
 | `src/site.ts` | `index.html` and the agent docs, which Node reads from disk |
 | `scripts/assets.ts` | Builds the client into `dist/`, the files uploaded with the Worker |
 | `wrangler.jsonc` | Settings, and the variables `server/` reads from `process.env` |
@@ -25,7 +28,7 @@ cd worker && npm run build
 npm run dev -- --var PUBLIC_BASE_URLS:http://localhost:8787
 ```
 
-`npm run build` again after changing the client; server changes reload.
+The database and files are local, in `.wrangler/`. `npm run build` again after changing the client; server changes reload.
 
 ## Deploy
 
@@ -37,6 +40,8 @@ cd worker && npm run deploy
 ```
 
 It builds the client first, and names the version after the commit (`/healthz`).
+New migrations in `server/migrations/` are applied to D1 before the code goes out,
+so each must work with the version still running.
 `npx wrangler rollback` goes back to the version before.
 
 ## Infrastructure

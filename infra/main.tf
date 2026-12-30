@@ -15,6 +15,32 @@ resource "cloudflare_worker" "app" {
   }
 }
 
+# Both are bound in worker/wrangler.jsonc: the database by the id `tofu.sh
+# production output` prints, the bucket by its name. The schema is Wrangler's
+# (server/migrations/).
+resource "cloudflare_d1_database" "app" {
+  account_id   = var.account_id
+  name         = var.worker_name
+  jurisdiction = "eu"
+
+  # Left out, every plan shows a change.
+  read_replication = { mode = "disabled" }
+
+  lifecycle { prevent_destroy = true }
+}
+
+resource "cloudflare_r2_bucket" "files" {
+  account_id   = var.account_id
+  name         = "${var.worker_name}-files"
+  jurisdiction = "eu"
+
+  lifecycle { prevent_destroy = true }
+}
+
+output "database_id" {
+  value = cloudflare_d1_database.app.id
+}
+
 data "cloudflare_zone" "host" {
   for_each = toset(values(var.hosts))
   filter = {

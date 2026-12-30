@@ -1,23 +1,18 @@
 import type express from "express";
 
 const MESSAGE =
-  "This version of Presio can't share decks, take uploads or sign you in yet. Decks kept in your own browser work.";
-
-/** What needs the database, file storage or live sessions. */
-const PATHS = ["/api/sessions", "/api/present", "/api/check", "/api/handouts", "/api/newsletter", "/socket.io"];
+  "This version of Presio can't share decks or sign you in yet. Decks kept in your own browser work.";
 
 /**
- * Stands in for every route that needs a backend, on a server without one (see
- * AppDeps): a plain answer that it isn't there, rather than a failure that
- * reads as a bug or as a mistyped code.
+ * Stands in for the routes that share a deck or belong to an account, on a server
+ * without live sessions (see AppDeps): a plain answer that they aren't there,
+ * rather than a failure that reads as a bug. Registered before the real ones.
  */
 export function registerUnavailableRoutes(app: express.Express) {
-  for (const path of PATHS) {
-    app.use(path, (_req, res) => {
-      res.status(501).json({ error: MESSAGE });
-    });
-  }
-  app.all("/mcp", (_req, res) => {
-    res.status(501).json({ jsonrpc: "2.0", error: { code: -32000, message: MESSAGE }, id: null });
-  });
+  const unavailable: express.RequestHandler = (_req, res) => {
+    res.status(501).json({ error: MESSAGE });
+  };
+  app.post(["/api/sessions", "/api/sessions/external", "/api/sessions/:id/claim"], unavailable);
+  app.get("/api/sessions/mine", unavailable);
+  app.use(["/api/handouts", "/api/newsletter", "/socket.io"], unavailable);
 }
