@@ -39,8 +39,8 @@
     { "binding": "BACKUPS", "bucket_name": "presio-backups", "jurisdiction": "eu" }
   ],
   // Per visitor and minute (src/limits.ts). The ids only have to be unique in the
-  // account. CODES fits a hall of 500 behind one address joining at once; with ten
-  // live sessions, guessing at that rate finds one in two weeks.
+  // account. CODES fits a hall of 500 behind one address joining at once.
+  // Cloudflare counts loosely: several times as many can get through.
   "ratelimits": [
     { "name": "CODES", "namespace_id": "7101", "simple": { "limit": 5000, "period": 60 } },
     { "name": "GUESSES", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
