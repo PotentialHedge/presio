@@ -34,19 +34,31 @@
       "migrations_dir": "../server/migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-files", "jurisdiction": "eu" }],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "presio-files", "jurisdiction": "eu" },
+    { "binding": "BACKUPS", "bucket_name": "presio-backups", "jurisdiction": "eu" }
+  ],
+  // Per visitor and minute (src/limits.ts). The ids only have to be unique in the
+  // account. CODES fits a hall of 500 behind one address joining at once; with ten
+  // live sessions, guessing at that rate finds one in two weeks.
+  "ratelimits": [
+    { "name": "CODES", "namespace_id": "7101", "simple": { "limit": 5000, "period": 60 } },
+    { "name": "GUESSES", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
+    { "name": "UPLOADS", "namespace_id": "7103", "simple": { "limit": 60, "period": 60 } }
+  ],
   // A live session each (src/room.ts).
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SessionRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionRoom"] }],
   // Codes for confirming an address and resetting a password.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@presio.xyz"] }],
-  // The cleanup server/index.ts runs on a timer.
-  "triggers": { "crons": ["17 * * * *"] },
+  // The cleanup server/index.ts runs on a timer, and the nightly backup (src/backup.ts).
+  "triggers": { "crons": ["17 * * * *", "41 3 * * *"] },
   "version_metadata": { "binding": "VERSION" },
   "vars": {
     "NODE_ENV": "production",
     "PUBLIC_BASE_URLS": "https://next.presio.xyz,https://staging.presio.xyz,https://staging.presio.ch",
     "PRESIO_TEST_SITE": "true",
+    "BACKUP_CRON": "41 3 * * *",
     // Live sessions stay in the EU, like the database and the files.
     "ROOMS_JURISDICTION": "eu",
     // Accounts are on once the secret AUTH_SECRET is set (src/accounts.ts).
@@ -61,6 +73,11 @@
       { "binding": "DB", "database_name": "presio-preview", "database_id": "1aaeec7b-f210-4702-99e6-d0ed303f43f9" }
     ],
     "r2_buckets": [{ "binding": "FILES", "bucket_name": "presio-preview-files", "jurisdiction": "eu" }],
+    "ratelimits": [
+      { "name": "CODES", "namespace_id": "7201", "simple": { "limit": 5000, "period": 60 } },
+      { "name": "GUESSES", "namespace_id": "7202", "simple": { "limit": 20, "period": 60 } },
+      { "name": "UPLOADS", "namespace_id": "7203", "simple": { "limit": 60, "period": 60 } }
+    ],
     "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SessionRoom" }] },
     "version_metadata": { "binding": "VERSION" },
     "vars": {

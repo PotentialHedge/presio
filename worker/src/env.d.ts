@@ -44,6 +44,9 @@ declare module "cloudflare:workers" {
     protected ctx: DurableObjectState;
     constructor(ctx: DurableObjectState, env: unknown);
   }
+  interface RateLimit {
+    limit(options: { key: string }): Promise<{ success: boolean }>;
+  }
   interface Rooms {
     jurisdiction(name: string): Rooms;
     idFromName(name: string): unknown;
@@ -79,6 +82,10 @@ declare module "cloudflare:workers" {
     ROOMS: Rooms;
     DB: D1Database;
     FILES: R2Bucket;
+    BACKUPS: R2Bucket;
+    CODES: RateLimit;
+    GUESSES: RateLimit;
+    UPLOADS: RateLimit;
     VERSION: { timestamp?: string };
   };
 }
