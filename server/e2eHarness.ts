@@ -10,6 +10,7 @@ import { fileURLToPath } from "url";
 import { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
 import { FakeSupabase } from "./test/fakeSupabase.js";
 import { PORT, SESSION_ID, CONTROLLER_TOKEN, TOTAL_SLIDES } from "../e2e/constants.js";
@@ -59,7 +60,7 @@ const fake = new FakeSupabase([sessionRow(SESSION_ID)]);
 
 const io = new Server();
 const socketState = createSocketState();
-const inner = createApp({ supabase: fake as unknown as SupabaseClient, io, socketState });
+const inner = createApp({ supabase: fake as unknown as SupabaseClient, io, socketState, site: nodeSite });
 
 // Wrap createApp so the example PDF route is matched before its catch-all.
 const app = express();

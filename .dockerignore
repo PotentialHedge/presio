@@ -11,3 +11,6 @@ client/dist
 deploy
 proxy
 docker-compose.yml
+# The Cloudflare version, which the image does not use.
+worker
+infra

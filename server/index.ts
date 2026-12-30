@@ -1,9 +1,11 @@
 import "./instrument.js"; // must come first — initializes Sentry before other imports
 import "dotenv/config";
 import http from "http";
+import * as Sentry from "@sentry/node";
 import { Server } from "socket.io";
 import { supabase } from "./supabase.js";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { getAllowedOrigins } from "./security.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSocketHandlers, createSocketState } from "./socket/index.js";
@@ -19,7 +21,14 @@ const io = new Server({
 });
 
 const socketState = createSocketState();
-const app = createApp({ supabase, io, socketState });
+const app = createApp({
+  supabase,
+  io,
+  socketState,
+  site: nodeSite,
+  // No-op when Sentry isn't initialized (no DSN).
+  reportErrors: (app) => Sentry.setupExpressErrorHandler(app),
+});
 const server = http.createServer(app);
 io.attach(server);
 

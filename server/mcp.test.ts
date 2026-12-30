@@ -5,6 +5,7 @@ import type { Server } from "socket.io";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type express from "express";
 import { createApp } from "./app.js";
+import { nodeSite } from "./lib/nodeSite.js";
 import { FakeSupabase, type SessionRow } from "./test/fakeSupabase.js";
 
 // Emissions are recorded so tests can assert that an MCP deck replacement
@@ -18,7 +19,7 @@ const fakeIo = {
 } as unknown as Server;
 
 function appWith(fake: FakeSupabase) {
-  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo });
+  return createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo, site: nodeSite });
 }
 
 // A synced hosted session — the only kind that has live viewers to notify.

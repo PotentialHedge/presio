@@ -1,34 +1,17 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import type express from "express";
 import { canonicalBaseUrl } from "../lib/baseUrl.js";
+import type { Site } from "../lib/site.js";
 import { buildOpenApi } from "../agent/openapi.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CONTENT = path.join(__dirname, "../agent/content");
-
 const CACHE = "public, max-age=300";
-
-// Sitemap lastmod: newest content file, set at image build time (git checkout).
-const LASTMOD = (() => {
-  const times = fs
-    .readdirSync(CONTENT)
-    .map((f) => fs.statSync(path.join(CONTENT, f)).mtime.getTime());
-  return new Date(Math.max(...times)).toISOString().slice(0, 10);
-})();
-
-function readContent(name: string): string {
-  return fs.readFileSync(path.join(CONTENT, name), "utf8");
-}
 
 function withBase(text: string, base: string): string {
   return text.replaceAll("BASE", base);
 }
 
 /** One of the agent docs, with its links pointing at `base`. */
-export function agentDoc(name: "plugins.md", base: string): string {
-  return withBase(readContent(name), base);
+export function agentDoc(site: Site, name: "plugins.md", base: string): string {
+  return withBase(site.doc(name), base);
 }
 
 function sendText(res: express.Response, type: string, body: string, canonical?: string) {
@@ -75,21 +58,21 @@ const SITEMAP_PATHS = [
   "/.well-known/api-catalog",
 ];
 
-export function registerAgentDocRoutes(app: express.Express) {
+export function registerAgentDocRoutes(app: express.Express, site: Site) {
   app.get("/llms.txt", (req, res) => {
     const type = prefersMarkdown(req) ? "text/markdown" : "text/plain";
-    sendText(res, type, withBase(readContent("llms.txt"), canonicalBaseUrl(req)));
+    sendText(res, type, withBase(site.doc("llms.txt"), canonicalBaseUrl(req)));
   });
 
   app.get("/llms-full.txt", (req, res) => {
     const type = prefersMarkdown(req) ? "text/markdown" : "text/plain";
-    sendText(res, type, withBase(readContent("llms-full.txt"), canonicalBaseUrl(req)));
+    sendText(res, type, withBase(site.doc("llms-full.txt"), canonicalBaseUrl(req)));
   });
 
   for (const name of ["AGENTS.md", "api.md", "index.md", "check.md", "glossary.md", "plugins.md"] as const) {
     app.get(`/${name}`, (req, res) => {
       const base = canonicalBaseUrl(req);
-      sendText(res, "text/markdown", withBase(readContent(name), base), `${base}/${name}`);
+      sendText(res, "text/markdown", withBase(site.doc(name), base), `${base}/${name}`);
     });
   }
 
@@ -97,7 +80,7 @@ export function registerAgentDocRoutes(app: express.Express) {
   // root is "/.md" — alias it to index.md so they don't get the SPA shell.
   app.get("/.md", (req, res) => {
     const base = canonicalBaseUrl(req);
-    sendText(res, "text/markdown", withBase(readContent("index.md"), base), `${base}/index.md`);
+    sendText(res, "text/markdown", withBase(site.doc("index.md"), base), `${base}/index.md`);
   });
 
   app.get("/openapi.json", (req, res) => {
@@ -121,7 +104,7 @@ export function registerAgentDocRoutes(app: express.Express) {
   app.get("/sitemap.xml", (req, res) => {
     const base = canonicalBaseUrl(req);
     const urls = HTML_PAGE_PATHS.map(
-      (p) => `  <url>\n    <loc>${base}${p === "/" ? "/" : p}</loc>\n    <lastmod>${LASTMOD}</lastmod>\n  </url>`
+      (p) => `  <url>\n    <loc>${base}${p === "/" ? "/" : p}</loc>\n    <lastmod>${site.docsUpdated()}</lastmod>\n  </url>`
     ).join("\n");
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
     res.setHeader("Content-Type", "application/xml; charset=utf-8");
@@ -167,7 +150,7 @@ export function registerAgentDocRoutes(app: express.Express) {
     app.get(route, (req, res, next) => {
       if (!prefersMarkdown(req)) return next();
       const base = canonicalBaseUrl(req);
-      sendText(res, "text/markdown", withBase(readContent(file), base), `${base}/${file}`);
+      sendText(res, "text/markdown", withBase(site.doc(file), base), `${base}/${file}`);
     });
   }
 }

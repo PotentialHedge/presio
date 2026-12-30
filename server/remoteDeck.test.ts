@@ -13,6 +13,7 @@ vi.mock("./lib/remotePdf.js", () => ({
 }));
 
 const { createApp } = await import("./app.js");
+const { nodeSite } = await import("./lib/nodeSite.js");
 
 const emissions: { room: string; event: string; payload: unknown }[] = [];
 const fakeIo = {
@@ -23,7 +24,7 @@ const fakeIo = {
 } as unknown as Server;
 
 const appWith = (fake: FakeSupabase) =>
-  createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo });
+  createApp({ supabase: fake as unknown as SupabaseClient, io: fakeIo, site: nodeSite });
 
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
 

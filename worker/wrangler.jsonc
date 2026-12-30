@@ -1,0 +1,30 @@
+{
+  // The Worker behind next.presio.xyz. Its shell, route and DNS record are
+  // OpenTofu's (infra/); Wrangler deploys code, static files and settings.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "presio",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.txt"], "fallthrough": false }],
+  "assets": {
+    // Put together by scripts/assets.ts.
+    "directory": "dist",
+    "binding": "ASSETS",
+    // Everything goes through the Worker, for its headers (src/static.ts). Files
+    // served without it can only get them from a _headers file, which would also
+    // mark a missing /assets/ file as cacheable for a year.
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "version_metadata": { "binding": "VERSION" },
+  "vars": {
+    "NODE_ENV": "production",
+    "PUBLIC_BASE_URLS": "https://next.presio.xyz",
+    "PRESIO_TEST_SITE": "true"
+  }
+}
