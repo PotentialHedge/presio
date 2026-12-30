@@ -7,9 +7,7 @@ import { createSqlClient, type Bucket } from "../../server/local/sqlClient.js";
 
 const d1: SqlDriver = {
   all: async (sql, params) => (await env.DB.prepare(sql).bind(...params).all()).results,
-  run: async (sql, params) => {
-    await env.DB.prepare(sql).bind(...params).run();
-  },
+  run: async (sql, params) => (await env.DB.prepare(sql).bind(...params).run()).meta.changes,
 };
 
 /** How many files R2 deletes per call. */
@@ -43,8 +41,7 @@ const createBucket = (): Bucket => ({
       return failed(err);
     }
   },
-  // Nothing on this server is shared yet, so no file has a public address.
-  getPublicUrl: () => ({ data: { publicUrl: "" } }),
+  getPublicUrl: (path) => ({ data: { publicUrl: `/files/${path}` } }),
 });
 
 export const storage = createSqlClient(d1, createBucket) as unknown as AppDeps["supabase"];

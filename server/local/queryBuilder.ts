@@ -11,7 +11,8 @@
 /** The database underneath: throws, or rejects, when a statement fails. */
 export interface SqlDriver {
   all(sql: string, params: unknown[]): Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
-  run(sql: string, params: unknown[]): void | Promise<void>;
+  /** Returns how many rows changed. */
+  run(sql: string, params: unknown[]): number | Promise<number>;
 }
 
 type Op = "eq" | "neq" | "gt" | "lt" | "in";
@@ -166,11 +167,11 @@ export class LocalQuery<T = Record<string, unknown>> implements PromiseLike<{ da
         const row = this.payload as Record<string, unknown>;
         const cols = Object.keys(row);
         const set = cols.map((c) => `${c} = ?`).join(", ");
-        await this.db.run(`UPDATE ${this.table} SET ${set} ${where}`, [
+        const count = await this.db.run(`UPDATE ${this.table} SET ${set} ${where}`, [
           ...cols.map((c) => toSqlValue(c, row[c])),
           ...params,
         ]);
-        return { data: null, error: null };
+        return { data: null, error: null, count };
       }
 
       if (this.kind === "delete") {

@@ -26,7 +26,8 @@ export function createSqlClient(db: SqlDriver, createBucket: (name: string) => B
           new LocalQuery(db, table, "select").select(cols, opts),
         insert: (payload: Record<string, unknown> | Record<string, unknown>[]) =>
           new LocalQuery(db, table, "insert", payload),
-        update: (payload: Record<string, unknown>) => new LocalQuery(db, table, "update", payload),
+        // Always counts the rows it changed; Supabase does with `count`.
+        update: (payload: Record<string, unknown>, _opts?: { count?: string }) => new LocalQuery(db, table, "update", payload),
         upsert: (payload: Record<string, unknown>, opts?: UpsertOptions) =>
           new LocalQuery(db, table, "upsert", payload, opts),
         delete: () => new LocalQuery(db, table, "delete"),

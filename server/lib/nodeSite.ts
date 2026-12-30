@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
 import { localBlobsDir } from "../local/paths.js";
-import { staticFileHeaders, type Site } from "./site.js";
+import { FILE_CACHE, isPublicFile, staticFileHeaders, type Site } from "./site.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const docsDir = path.join(root, "server/agent/content");
@@ -29,8 +29,16 @@ export const nodeSite: Site = {
 
     // Local mode's blob store (server/local/blobStore.ts) writes PDFs here and
     // hands back relative /files/... URLs. In Supabase mode this directory
-    // never exists, so requests just fall through to the app's catch-all.
-    app.use("/files", express.static(localBlobsDir(), { index: false }));
+    // never exists.
+    const stored = express.static(path.join(localBlobsDir(), "presentations"), {
+      index: false,
+      cacheControl: false,
+      setHeaders: (res) => res.setHeader("Cache-Control", FILE_CACHE),
+    });
+    app.use("/files/presentations", (req, res, next) => (isPublicFile(req.path.slice(1)) ? stored(req, res, next) : next()));
+    app.use("/files", (_req, res) => {
+      res.status(404).json({ error: "Not found" });
+    });
 
     // index: false so "/" falls through to the app's catch-all and gets its
     // canonical/og:url tags like every other route.

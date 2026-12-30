@@ -90,7 +90,7 @@ export type PresentUpdateResult =
  *   - Local handoff sessions (as created by POST /api/present): the new bytes
  *     are re-staged under the same session so the same /start/:id?t=… link
  *     claims the replacement into a browser.
- *   - Synced hosted sessions: the PDF is overwritten at the stored object path
+ *   - Synced hosted sessions: the PDF is stored as a new version of the deck
  *     and viewers in the room get `deck_updated` so they reload live (same
  *     semantics as POST /api/sessions/:id/pdf).
  *
@@ -166,7 +166,7 @@ export async function updatePresentDeck(
   if (!replaced.ok) return replaced;
 
   // Everyone in the room reloads the new bytes live, as with any other replacement.
-  announceDeck(opts, row.id, { filename, totalSlides });
+  announceDeck(opts, row.id, { filename, totalSlides, pdfUrl: replaced.pdfUrl });
 
   return {
     ok: true,

@@ -2,6 +2,7 @@
 
 import type { Socket } from "socket.io";
 import { safeEqual } from "../auth.js";
+import { deckUrl } from "../lib/deckFiles.js";
 import { asRecord, isValidSlideNumber, isValidTotalSlides, parseSlideZoom } from "../validation.js";
 import { allowJoin, controllerOnly, SESSION_ID_RE } from "./guards.js";
 import type { SocketDeps } from "./state.js";
@@ -38,7 +39,7 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
       try {
         ({ data } = await supabase
           .from("sessions")
-          .select("current_slide, total_slides, controller_token")
+          .select("current_slide, total_slides, controller_token, pdf_path, filename, local")
           .eq("id", sessionId)
           .neq("status", "expired")
           .single());
@@ -81,6 +82,10 @@ export function sessionHandlers({ io, supabase, state }: SocketDeps, presence: P
         totalSlides: data.total_slides,
         role: grantedRole,
         zoom: zoomedSessions.get(sessionId) ?? null,
+        filename: data.filename,
+        // Where the deck is now: whoever reconnects may have missed a new one.
+        // A URL-backed deck has no file here, and keeps its address.
+        ...(data.pdf_path && !data.local ? { pdfUrl: deckUrl(supabase, data.pdf_path) } : {}),
       });
       socket.emit("plugins_state", presence.pluginsState(sessionId));
       // The controller starts from who's running which plugin (presio.viewers).

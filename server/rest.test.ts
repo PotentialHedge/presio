@@ -142,7 +142,7 @@ describe("POST /api/sessions/:id/claim (auth)", () => {
     expect(res.status).toBe(200);
     expect(res.body.totalSlides).toBeGreaterThan(0);
     expect(fake.rows[0].local).toBe(false);
-    expect(fake.rows[0].pdf_path).toBe("ABC123.pdf");
+    expect(fake.rows[0].pdf_path).toMatch(/^decks\/ABC123\/.+\.pdf$/);
   });
 
   // A browser that aborts mid-upload leaves the multipart body without its

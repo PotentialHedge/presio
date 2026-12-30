@@ -8,6 +8,7 @@ import "../../server/lib/bundledPdfWorker.js";
 import { createApp } from "../../server/app.js";
 import { cleanupExpired } from "../../server/lib/cleanup.js";
 import { workerSite } from "./site.js";
+import { serveFile } from "./files.js";
 import { serveStatic } from "./static.js";
 import { storage } from "./storage.js";
 import { inTurn } from "./turn.js";
@@ -24,7 +25,7 @@ export default {
     if (request.url.startsWith("http:") && process.env.PUBLIC_BASE_URLS?.startsWith("https:")) {
       return Response.redirect(request.url.replace("http:", "https:"), 308);
     }
-    return (await serveStatic(request)) ?? inTurn(request, () => handleAsNodeRequest(PORT, request));
+    return (await serveFile(request)) ?? (await serveStatic(request)) ?? inTurn(request, () => handleAsNodeRequest(PORT, request));
   },
 
   async scheduled(): Promise<void> {

@@ -19,6 +19,17 @@ export interface Site {
 }
 
 /**
+ * The stored files that may be served at /files: decks, handouts, and decks from
+ * before their files got a path per version (<code>.pdf). Never handoff/ or
+ * history/, which only their sessions' routes hand out.
+ */
+export const isPublicFile = (path: string): boolean => /^((decks|handouts)\/([\w-]+\/)?)?[\w-]+\.pdf$/.test(path);
+
+/** A stored file never changes, but goes when its deck ends: browsers may keep
+ *  it, a cache shared by everyone may not. */
+export const FILE_CACHE = "private, max-age=86400";
+
+/**
  * The headers a static file needs beyond the app-wide ones, by its URL path.
  *
  * Built-in plugins (client/plugins/build.ts): their chunks are named by

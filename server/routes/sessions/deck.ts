@@ -7,6 +7,7 @@ import { isValidTotalSlides } from "../../validation.js";
 import { fetchRemotePdfMeta } from "../../lib/remotePdf.js";
 import { countDeckPages } from "../../lib/pdfDoc.js";
 import { announceDeck, clampSlide, replaceHostedPdf } from "../../lib/hostedDeck.js";
+import { deckUrl } from "../../lib/deckFiles.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { likelyIntendedCode } from "../../lib/codeTypos.js";
 import { deckTitle, isPdfUpload, uploadField } from "../../lib/upload.js";
@@ -20,7 +21,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
   // controller token and passphrase. Two callers:
   //
   //   - Notes editing re-uploads the same document with an embedded sidecar
-  //     written by the client. No filename field → nothing announced.
+  //     written by the client. No filename field → nobody reloads.
   //   - A deck replacement sends `filename`. The row's filename/slide count
   //     follow the new document, the current slide is clamped into range,
   //     what plugins retained for the old deck is dropped (drawings, keyed by
@@ -62,11 +63,14 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       return;
     }
 
-    // A real replacement announces itself; a notes re-save (no filename)
-    // stays silent so viewers aren't forced to re-download identical slides.
-    if (filename) announceDeck({ io, socketState }, String(req.params.id), { filename, totalSlides });
+    // A real replacement announces itself; a notes re-save (no filename) only
+    // says where the deck is now, so viewers aren't made to download identical
+    // slides again.
+    const { pdfUrl } = result;
+    if (filename) announceDeck({ io, socketState }, row.id, { filename, totalSlides, pdfUrl });
+    else io?.to(row.id).emit("deck_moved", { pdfUrl });
 
-    res.json({ ok: true, totalSlides, filename: filename || row.filename });
+    res.json({ ok: true, totalSlides, filename: filename || row.filename, pdfUrl });
   });
 
   // GET /api/sessions/:id/remote-version — cheap republish detection for a
@@ -228,7 +232,7 @@ export function registerDeckRoutes(app: express.Express, { supabase, io, socketS
       : data.pdf_url
         ? data.pdf_url
         : data.pdf_path
-          ? supabase.storage.from("presentations").getPublicUrl(data.pdf_path).data.publicUrl
+          ? deckUrl(supabase, data.pdf_path)
           : "";
 
     // Return only fields the client needs; never leak controller_token,

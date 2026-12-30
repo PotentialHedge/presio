@@ -9,6 +9,7 @@ import { isValidHttpsUrl, isValidTotalSlides } from "../../validation.js";
 import { getBearerToken, requireUser, resolveOptionalUserId } from "../../auth.js";
 import { isLocalMode } from "../../local/mode.js";
 import { countDeckPages } from "../../lib/pdfDoc.js";
+import { discardDeckFile, keepDeckFile, storeDeckFile } from "../../lib/deckFiles.js";
 import { loadControlledSession } from "../../lib/sessionAccess.js";
 import { generatePassphrase, insertSession, ownedExpiry } from "../../lib/sessionRows.js";
 import { deckTitle, isPdfUpload, singleField, uploadField } from "../../lib/upload.js";
@@ -161,7 +162,7 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
     const { totalSlides } = pages;
 
     // The row is inserted before the upload because the code it reserves is
-    // also the object path. It starts as a local placeholder, so a failed
+    // part of the file's path. It starts as a local placeholder, so a failed
     // upload can never leave a synced row pointing at a PDF that isn't there.
     const controllerToken = nanoid(24);
     const id = await insertSession(supabase, {
@@ -183,15 +184,12 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
       return;
     }
 
-    const pdfPath = `${id}.pdf`;
+    const pdfPath = await storeDeckFile(supabase, id, file.buffer);
     const discard = async () => {
-      await supabase.storage.from("presentations").remove([pdfPath]);
       await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
+      if (pdfPath) await discardDeckFile(supabase, pdfPath);
     };
-    const { error: uploadError } = await supabase.storage
-      .from("presentations")
-      .upload(pdfPath, file.buffer, { contentType: "application/pdf", upsert: true });
-    if (uploadError) {
+    if (!pdfPath) {
       await supabase.from("sessions").update({ status: "expired" }).eq("id", id);
       res.status(500).json({ error: "Failed to upload PDF" });
       return;
@@ -216,6 +214,7 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
       return;
     }
 
+    await keepDeckFile(supabase, pdfPath);
     res.json({ id, totalSlides, controllerToken });
   });
 
@@ -317,11 +316,8 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
     }
     const { totalSlides } = pages;
 
-    const pdfPath = `${row.id}.pdf`;
-    const { error: uploadError } = await supabase.storage
-      .from("presentations")
-      .upload(pdfPath, file.buffer, { contentType: "application/pdf", upsert: true });
-    if (uploadError) {
+    const pdfPath = await storeDeckFile(supabase, row.id, file.buffer);
+    if (!pdfPath) {
       res.status(500).json({ error: "Failed to upload PDF" });
       return;
     }
@@ -349,12 +345,13 @@ export function registerSyncRoutes(app: express.Express, { supabase }: RouteDeps
 
     // No cap in local mode, so nothing to reconcile there.
     if (userId && (await overshot(supabase, userId))) {
-      await supabase.storage.from("presentations").remove([pdfPath]);
       await supabase.from("sessions").update({ local: true, pdf_path: "" }).eq("id", row.id);
+      await discardDeckFile(supabase, pdfPath);
       res.status(403).json({ error: CAP_REACHED, code: "cap_reached" });
       return;
     }
 
+    await keepDeckFile(supabase, pdfPath);
     res.json({
       id: row.id,
       totalSlides,
