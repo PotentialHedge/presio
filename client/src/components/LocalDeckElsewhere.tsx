@@ -7,7 +7,6 @@ import { SyncedSlots } from "@/components/SyncedSlots";
 import { useAuth } from "@/hooks/useAuth";
 import { useClaim } from "@/hooks/useClaim";
 import { authEnabled } from "@/lib/authMode";
-import { sharingAvailable } from "@/lib/siteMode";
 import { createLocalDeck, readPdfFile } from "@/lib/deckImport";
 import { MAX_PDF_BYTES, MAX_PDF_MB } from "@/lib/limits";
 import { track } from "@/lib/analytics";
@@ -75,15 +74,13 @@ export function LocalDeckElsewhere({ requestedRole }: { requestedRole: string })
               It was kept local, so its PDF is stored only in the browser it was created in.
             </p>
             <p className="text-sm text-muted-foreground">
-              {!sharingAvailable
-                ? "Presenting? Open it in the browser it was created in, or choose the PDF again on Presio's home page."
-                : authEnabled
+              {authEnabled
                 ? "Presenting? Log in and choose the PDF again to create a shared presentation you can open from any browser or device."
                 : "Presenting? Choose the PDF again to share it on this network."}
             </p>
           </div>
 
-          {!sharingAvailable ? null : canShare ? (
+          {canShare ? (
             <>
               <Button className="w-full" disabled={busy} onClick={() => inputRef.current?.click()}>
                 {importing ? "Reading PDF…" : syncing ? "Sharing…" : "Choose PDF to share"}

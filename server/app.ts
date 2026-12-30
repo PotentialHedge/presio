@@ -1,6 +1,5 @@
 import express from "express";
 import cors from "cors";
-import type { Server } from "socket.io";
 import type { Db } from "./local/sqlClient.js";
 import { currentUser, type Accounts } from "./auth.js";
 import { getAllowedOrigins, securityHeaders } from "./security.js";
@@ -9,7 +8,6 @@ import type { Site } from "./lib/site.js";
 import { isLocalMode } from "./local/mode.js";
 import { registerSessionRoutes } from "./routes/sessions/index.js";
 import { registerHistoryRoutes } from "./routes/history.js";
-import type { HistoryBucket } from "./history.js";
 import { registerNewsletterRoutes } from "./routes/newsletter.js";
 import { registerCheckRoute } from "./routes/check.js";
 import { registerLanAddressRoute } from "./routes/lanAddress.js";
@@ -17,8 +15,7 @@ import { registerAgentDocRoutes } from "./routes/agentDocs.js";
 import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
 import { registerHandoutRoutes } from "./routes/handouts.js";
-import { registerUnavailableRoutes } from "./routes/unavailable.js";
-import type { SocketState } from "./socket/index.js";
+import type { Live } from "./live/types.js";
 import { APP_VERSION, isTestSite } from "./version.js";
 import { MAX_MCP_PDF_BYTES } from "../shared/limits.js";
 import { PROTOCOL } from "../shared/protocol.js";
@@ -26,14 +23,11 @@ import { PROTOCOL } from "../shared/protocol.js";
 export interface AppDeps {
   db: Db;
   accounts: Accounts | null;
-  /** Null on a server without live sessions yet (worker/): what
-   *  needs them says so (routes/unavailable.ts). */
-  io: Server | null;
-  socketState?: SocketState;
+  live: Live;
   site: Site;
 }
 
-export function createApp({ db, accounts, io, socketState, site }: AppDeps): express.Express {
+export function createApp({ db, accounts, live, site }: AppDeps): express.Express {
   const app = express();
   app.locals.accounts = accounts; // Read by auth.ts.
 
@@ -93,8 +87,8 @@ export function createApp({ db, accounts, io, socketState, site }: AppDeps): exp
   // limiting of their own — put it on whatever proxy or CDN fronts them.
   // Note this is not brute-force protection either way: the shared-control
   // passphrase is 8 characters over a 32-symbol alphabet (~2^40), and live
-  // presenting (slide changes, laser, drawing) runs over Socket.IO rather than
-  // HTTP, so it never passed through the limiter at all — see socket/guards.ts.
+  // presenting (slide changes, laser, drawing) runs over a WebSocket rather than
+  // HTTP, so it never passed through the limiter at all — see live/room.ts.
 
   // Reads its own request bodies, so it comes before the parsers.
   if (accounts) {
@@ -146,22 +140,22 @@ export function createApp({ db, accounts, io, socketState, site }: AppDeps): exp
     res.json({ status: "ok", uptime: process.uptime(), version: APP_VERSION, protocol: PROTOCOL });
   });
 
+  // For windows to work out the server's clock by (client/src/lib/clock.ts).
+  app.get("/api/time", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ serverTime: Date.now() });
+  });
+
   // Live agent discovery docs (host-aware). Before static/SPA so they aren't
   // swallowed by index.html.
   registerAgentDocRoutes(app, site);
 
-  if (!io) registerUnavailableRoutes(app);
-  registerSessionRoutes(app, { db, io, socketState });
-  if (io) {
-    registerHandoutRoutes(app, db);
-    if (socketState) {
-      socketState.history.setBucket(db.storage.from("presentations") as unknown as HistoryBucket);
-      registerHistoryRoutes(app, { db, history: socketState.history });
-    }
-    registerNewsletterRoutes(app, db);
-  }
+  registerSessionRoutes(app, { db, live });
+  registerHandoutRoutes(app, db);
+  registerHistoryRoutes(app, { db, live });
+  registerNewsletterRoutes(app, db);
   registerCheckRoute(app);
-  registerMcpRoutes(app, db, { io, socketState, site });
+  registerMcpRoutes(app, db, { live, site });
   // Local/dev only: lets share surfaces resolve this machine's LAN address
   // instead of asking the presenter to type it (see lib/lanAddress.ts).
   registerLanAddressRoute(app, { enabled: devOrLocal });
@@ -234,7 +228,6 @@ export function createApp({ db, accounts, io, socketState, site }: AppDeps): exp
       tags += `\n  <meta name="presio-accounts" content="${offers}" />`;
       if (accounts.turnstileSiteKey) tags += `\n  <meta name="presio-turnstile" content="${attr(accounts.turnstileSiteKey)}" />`;
     }
-    if (!io) tags += `\n  <meta name="presio-sharing" content="off" />`;
     const indexHtml = await site.indexHtml();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(indexHtml.replace("</head>", `${tags}\n</head>`));

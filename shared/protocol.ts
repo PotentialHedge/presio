@@ -7,4 +7,4 @@
  * new server. A release that they can live with leaves it alone: raising it
  * reloads every audience's window, which drops it out of fullscreen.
  */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;

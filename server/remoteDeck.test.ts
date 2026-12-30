@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import request from "supertest";
-import type { Server } from "socket.io";
 import type { Db } from "./local/sqlClient.js";
 import { FakeDb, type SessionRow } from "./test/fakeDb.js";
 
@@ -13,18 +12,13 @@ vi.mock("./lib/remotePdf.js", () => ({
 }));
 
 const { createApp } = await import("./app.js");
+const { fakeLive } = await import("./test/fakeLive.js");
 const { nodeSite } = await import("./lib/nodeSite.js");
 
-const emissions: { room: string; event: string; payload: unknown }[] = [];
-const fakeIo = {
-  in: () => ({ fetchSockets: async () => [] }),
-  to: (room: string) => ({
-    emit: (event: string, payload?: unknown) => emissions.push({ room, event, payload }),
-  }),
-} as unknown as Server;
+const { live, emissions } = fakeLive();
 
 const appWith = (fake: FakeDb) =>
-  createApp({ db: fake as unknown as Db, accounts: fake.accounts, io: fakeIo, site: nodeSite });
+  createApp({ db: fake as unknown as Db, accounts: fake.accounts, live, site: nodeSite });
 
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
 

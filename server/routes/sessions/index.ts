@@ -7,9 +7,8 @@
 //   access.ts  — the passphrase, controller sign-in, and ending a session
 
 import type express from "express";
-import type { Server } from "socket.io";
 import type { Db } from "../../local/sqlClient.js";
-import type { SocketState } from "../../socket/index.js";
+import type { Live } from "../../live/types.js";
 import { registerHandoffRoutes } from "./handoff.js";
 import { registerSyncRoutes } from "./sync.js";
 import { registerDeckRoutes } from "./deck.js";
@@ -17,8 +16,7 @@ import { registerAccessRoutes } from "./access.js";
 
 export interface RouteDeps {
   db: Db;
-  io: Server | null;
-  socketState?: SocketState;
+  live: Live;
 }
 
 export { MAX_CONCURRENT_PRESENTATIONS } from "./sync.js";

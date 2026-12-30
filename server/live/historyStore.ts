@@ -20,9 +20,9 @@
 // removed when the session ends or expires.
 
 import { createHash } from "crypto";
-import { PLUGIN_ID_RE } from "./validation.js";
-import { jsonBytes, MAX_BLOB_BYTES, MAX_HISTORY_OP_BYTES } from "../shared/limits.js";
-import { EMPTY_HASH, entryPreimage, headOf, syncReply, type HistoryBase, type HistoryEntry, type HistorySyncReply } from "../shared/history.js";
+import { PLUGIN_ID_RE } from "../validation.js";
+import { jsonBytes, MAX_BLOB_BYTES, MAX_HISTORY_OP_BYTES } from "../../shared/limits.js";
+import { EMPTY_HASH, entryPreimage, headOf, syncReply, type HistoryBase, type HistoryEntry, type HistorySyncReply } from "../../shared/history.js";
 
 export { EMPTY_HASH, type HistoryBase, type HistoryEntry, type HistorySyncReply };
 

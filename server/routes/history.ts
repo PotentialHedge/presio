@@ -1,7 +1,9 @@
 import express from "express";
 import type { Db } from "../local/sqlClient.js";
 import { safeEqual } from "../auth.js";
-import { HistoryError, MAX_BLOB_BYTES, SHA256_RE, type HistoryStore } from "../history.js";
+import { MAX_BLOB_BYTES, SHA256_RE } from "../live/historyStore.js";
+import { SESSION_ID_RE } from "../live/path.js";
+import type { Live } from "../live/types.js";
 
 // Blobs for plugin histories (presio.history): content-addressed bytes too big
 // for a plugin message — snapshots, images. They travel over HTTP, not the
@@ -11,9 +13,7 @@ import { HistoryError, MAX_BLOB_BYTES, SHA256_RE, type HistoryStore } from "../h
 // with the session's code may download, as they may its PDF. A blob's URL is
 // its hash, so it never changes and caches forever.
 
-const SESSION_ID_RE = /^[A-Z0-9]{6}$/;
-
-export function registerHistoryRoutes(app: express.Express, { db, history }: { db: Db; history: HistoryStore }) {
+export function registerHistoryRoutes(app: express.Express, { db, live }: { db: Db; live: Live }) {
   app.put(
     "/api/sessions/:id/blobs/:sha",
     express.raw({ type: () => true, limit: MAX_BLOB_BYTES }),
@@ -34,13 +34,9 @@ export function registerHistoryRoutes(app: express.Express, { db, history }: { d
       }
       const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       try {
-        await history.putBlob(id, sha, body);
-        res.json({ ok: true });
+        const kept = await live.putBlob(id, sha, body);
+        res.status("error" in kept ? 422 : 200).json(kept);
       } catch (err) {
-        if (err instanceof HistoryError) {
-          res.status(422).json({ error: err.message });
-          return;
-        }
         console.warn("Blob upload failed:", err);
         res.status(500).json({ error: "Couldn't store the blob" });
       }
@@ -53,9 +49,10 @@ export function registerHistoryRoutes(app: express.Express, { db, history }: { d
       res.status(400).json({ error: "Bad blob address" });
       return;
     }
-    let bytes: Uint8Array | null;
+    const { data } = await db.from("sessions").select("id").eq("id", id).neq("status", "expired").single();
+    let bytes: Uint8Array | null = null;
     try {
-      bytes = await history.getBlob(id, sha);
+      if (data) bytes = await live.getBlob(id, sha);
     } catch (err) {
       console.warn("Blob download failed:", err);
       res.status(500).json({ error: "Couldn't read the blob" });

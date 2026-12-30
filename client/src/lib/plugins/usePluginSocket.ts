@@ -123,7 +123,7 @@ export function usePluginSocket({
     const onViewers = ({ viewers }: { viewers: { plugin: string; viewer: string }[] }) => host.viewers.reset(viewers);
     const onViewer = ({ plugin, viewer, here }: { plugin: string; viewer: string; here: boolean }) => host.viewers.change(plugin, viewer, here);
 
-    // Histories: the server orders edits (server/history.ts); blobs go over
+    // Histories: the server orders edits (server/live/historyStore.ts); blobs go over
     // HTTP. The link is ready once the socket has joined (plugins_state).
     const historyLink = sharedHistoryLink(id, isPresenter, (sha) => host.history.getBlob(sha));
     const onHistoryEntry = ({ plugin, entry }: { plugin: string; entry: HistoryEntry }) => host.history.receive(plugin, entry);

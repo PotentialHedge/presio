@@ -64,22 +64,22 @@ export function startClockSync() {
   });
 }
 
-function ping() {
+async function ping() {
   if (!socket.connected) return;
   const t1 = Date.now();
-  socket.emit(
-    "time_ping",
-    t1,
-    (resp: { serverTime: number; clientT1: number } | undefined) => {
-      if (!resp) return;
-      const t2 = Date.now();
-      const next = computeSample(t1, t2, resp.serverTime, initialised ? { offsetMs, rttMs } : null);
-      offsetMs = next.offsetMs;
-      rttMs = next.rttMs;
-      initialised = true;
-      listeners.forEach((l) => l());
-    }
-  );
+  let serverTime: number;
+  try {
+    const res = await fetch("/api/time", { cache: "no-store" });
+    if (!res.ok) return;
+    ({ serverTime } = (await res.json()) as { serverTime: number });
+  } catch {
+    return;
+  }
+  const next = computeSample(t1, Date.now(), serverTime, initialised ? { offsetMs, rttMs } : null);
+  offsetMs = next.offsetMs;
+  rttMs = next.rttMs;
+  initialised = true;
+  listeners.forEach((l) => l());
 }
 
 /** The server's clock minus this one's (ms), for plugins' presio.clock. */

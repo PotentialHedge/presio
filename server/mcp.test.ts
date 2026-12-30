@@ -1,25 +1,19 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import request from "supertest";
-import type { Server } from "socket.io";
 import type { Db } from "./local/sqlClient.js";
 import type express from "express";
 import { createApp } from "./app.js";
 import { nodeSite } from "./lib/nodeSite.js";
 import { FakeDb, type SessionRow } from "./test/fakeDb.js";
+import { fakeLive } from "./test/fakeLive.js";
 
 // Emissions are recorded so tests can assert that an MCP deck replacement
 // reaches live viewers, exactly as the REST one does.
-const fakeEmissions: { room: string; event: string; payload: unknown }[] = [];
-const fakeIo = {
-  in: () => ({ fetchSockets: async () => [] }),
-  to: (room: string) => ({
-    emit: (event: string, payload?: unknown) => fakeEmissions.push({ room, event, payload }),
-  }),
-} as unknown as Server;
+const { live, emissions: fakeEmissions } = fakeLive();
 
 function appWith(fake: FakeDb) {
-  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, io: fakeIo, site: nodeSite });
+  return createApp({ db: fake as unknown as Db, accounts: fake.accounts, live, site: nodeSite });
 }
 
 // A synced hosted session — the only kind that has live viewers to notify.
@@ -128,7 +122,7 @@ describe("MCP present_pdf (update in place)", () => {
 
     const result = toolResult(res);
     expect(result.isError).toBeFalsy();
-    // registerMcpRoutes has to be handed io/socketState, or updatePresentDeck
+    // registerMcpRoutes has to be handed the live sessions, or updatePresentDeck
     // skips the emit and every viewer stays on the old slides.
     expect(fakeEmissions).toContainEqual(
       expect.objectContaining({ room: "ABC123", event: "deck_updated" })

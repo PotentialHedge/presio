@@ -46,8 +46,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // Never touch the API or the socket transport.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/socket.io/")) return;
+  // Never touch the API.
+  if (url.pathname.startsWith("/api/")) return;
 
   // Hashed build assets are immutable: cache-first.
   if (url.pathname.startsWith("/assets/")) {

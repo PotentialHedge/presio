@@ -8,7 +8,7 @@ export async function cleanupExpired(deps: LiveDeps): Promise<void> {
   // already marked 'expired' have been handled, so skip them.
   const { data: expired } = await deps.db
     .from("sessions")
-    .select("id, pdf_path")
+    .select("id, pdf_path, local")
     .neq("status", "expired")
     .lt("expires_at", new Date().toISOString());
 
