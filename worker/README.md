@@ -44,6 +44,13 @@ New migrations in `server/migrations/` are applied to D1 before the code goes ou
 so each must work with the version still running.
 `npx wrangler rollback` goes back to the version before.
 
+## Previews
+
+Every pull request from this repository gets its own copy, linked in a comment and
+deleted when it closes (`.github/workflows/preview.yml`). By hand:
+`npm run preview -- some-name`. They share a database and a bucket, apart from the
+real ones.
+
 ## Infrastructure
 
 Needs [OpenTofu](https://opentofu.org) 1.10 or newer, and the same two variables:

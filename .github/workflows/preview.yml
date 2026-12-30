@@ -1,356 +1,76 @@
 name: PR preview
 
-# Opt-in per-PR preview environments on the staging host: an isolated container
-# at https://staging-pr-<n>.presio.xyz — PRESIO_MODE=local, per-PR SQLite data
-# volume, nothing shared with prod (see docker-compose.preview.yml).
+# Every pull request from this repository gets its own copy of the Cloudflare
+# version, at https://pr-<n>-presio-preview.<account>.workers.dev, updated on each
+# push and deleted when the pull request closes (worker/scripts/preview.ts).
 #
-# Previews are opt-in rather than automatic, because every one is a build and a
-# running container on a shared box. Ask for one by commenting on the PR:
-#
-#   /preview        start a preview, and keep it updated on every push
-#   /preview stop   tear it down
-#
-# The comment applies the `preview` label, and that label — not the comment — is
-# the state. So a preview can equally be started or stopped from the PR's label
-# picker, and `synchronize` redeploys only PRs carrying the label. Closing a PR
-# always tears its preview down, labelled or not.
-#
-# Only OWNER / MEMBER / COLLABORATOR comments are honoured: `issue_comment`
-# runs the default branch's workflow with secrets available, so anyone able to
-# trigger it could otherwise deploy to the host.
-#
-# One-time host setup (done on ben-docker-1 as `administrator`):
-#   1. DNS/TLS, Cloudflare-only origin: the host firewall only admits
-#      Cloudflare on 80/443, so previews stay behind the edge. Hostnames are a
-#      single level under presio.xyz (staging-pr-<n>) because free Universal
-#      SSL doesn't cover two-level names; an orange-clouded wildcard A record
-#      *.presio.xyz → the host routes them, and the proxy serves a Cloudflare
-#      Origin CA default certificate (*.presio.xyz) back to the edge — no ACME.
-#   2. Bare clone + previews dir + deploy keypair. REPO_DIR / PREVIEW_DIR
-#      have no default — set them as repo variables (Settings → Secrets and
-#      variables → Actions → Variables) or the workflow fails loudly before
-#      it touches the host:
-#        git clone --bare https://github.com/PotentialHedge/presio.git "$REPO_DIR"
-#        mkdir -p "$PREVIEW_DIR"
-#        ssh-keygen -t ed25519 -f ~/presio-preview-key -N '' -C presio-previews
-#      authorized_keys entry is restricted to tailnet source IPs:
-#        from="100.64.0.0/10,fd7a:115c:a1e0::/48",no-agent-forwarding,...
-#   3. Repo secrets: PREVIEW_SSH_KEY (the private key), PREVIEW_SSH_HOST
-#      (the host's tailnet IP), PREVIEW_SSH_USER, and TAILSCALE_AUTHKEY (an
-#      ephemeral + reusable auth key so runners can join the tailnet and reach
-#      that IP).
-#
-# Fork PRs are skipped: deploying would run untrusted Dockerfile/compose config
-# on the server, and secrets aren't available to fork workflows anyway.
-#
-# If a `closed` event is ever missed (workflow disabled, Actions outage), the
-# leftover preview can be dropped by hand:
-#   docker compose -p presio-pr-<n> -f "$PREVIEW_DIR/docker-compose.preview.yml" down -v --rmi local
+# Never for forks: they don't get the secrets. The `preview` environment's
+# CLOUDFLARE_API_TOKEN can edit the presio-preview Worker, not the real one. It can
+# also edit the account's D1 databases, for migrations, which Cloudflare doesn't
+# narrow further.
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, closed, labeled, unlabeled]
-  issue_comment:
-    types: [created]
-  # Manual redeploy for when a push doesn't reach Actions (a missed
-  # `synchronize` event leaves the preview running the previous commit) or a
-  # deploy needs repeating after a host-side fix. Always deploys the current
-  # head of `pull/<pr>/head`, so it can't resurrect a stale commit.
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: PR number to (re)deploy
-        required: true
-        type: string
+    types: [opened, reopened, synchronize, closed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: preview-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  group: preview-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-env:
-  # Repo variables (Settings → Secrets and variables → Actions → Variables),
-  # no default: a host-side path change is a variable edit, not a code
-  # change, and an unset variable must fail loudly rather than silently
-  # resolve to an empty string.
-  REPO_DIR: ${{ vars.REPO_DIR }} # bare clone the workflow fetches PR refs into
-  PREVIEW_DIR: ${{ vars.PREVIEW_DIR }} # compose file copy + per-PR worktrees
-  PREVIEW_LABEL: preview
-
 jobs:
-  # Single place that decides what should happen, so the deploy and teardown
-  # jobs stay simple `if` checks on its output rather than each re-deriving the
-  # rules from five different event shapes.
-  triage:
+  preview:
+    # Dependabot's runs have no secrets either, and a release changes only versions.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
+    environment: preview
     permissions:
-      pull-requests: write # apply/remove the label
-      issues: write # react to the triggering comment
-    outputs:
-      action: ${{ steps.decide.outputs.action }}
-      pr: ${{ steps.decide.outputs.pr }}
+      contents: read
+      pull-requests: write # the comment with the address
+    env:
+      PR: ${{ github.event.pull_request.number }}
     steps:
-      - id: decide
-        uses: actions/github-script@v9
-        env:
-          LABEL: ${{ env.PREVIEW_LABEL }}
-          DISPATCH_PR: ${{ inputs.pr }}
-        with:
-          script: |
-            const label = process.env.LABEL;
-            const ev = context.eventName;
-            const payload = context.payload;
-            const set = (action, pr) => {
-              core.setOutput("action", action);
-              core.setOutput("pr", pr ?? "");
-              core.info(`decision: ${action}${pr ? ` for PR #${pr}` : ""}`);
-            };
-
-            if (ev === "workflow_dispatch") return set("deploy", process.env.DISPATCH_PR);
-
-            if (ev === "issue_comment") {
-              // issue_comment fires for issues too, and this workflow only
-              // deals in pull requests.
-              if (!payload.issue.pull_request) return set("none");
-
-              const body = (payload.comment.body || "").trim();
-              const m = /^\/preview(\s+stop)?\s*$/.exec(body);
-              if (!m) return set("none");
-
-              // The default branch's workflow runs with secrets here, so a
-              // comment from anyone else must not be able to reach the host.
-              const trusted = ["OWNER", "MEMBER", "COLLABORATOR"];
-              if (!trusted.includes(payload.comment.author_association)) {
-                core.warning(
-                  `ignoring /preview from ${payload.comment.user.login} ` +
-                    `(${payload.comment.author_association})`,
-                );
-                return set("none");
-              }
-
-              const pr = payload.issue.number;
-              const stopping = Boolean(m[1]);
-
-              await github.rest.reactions.createForIssueComment({
-                ...context.repo,
-                comment_id: payload.comment.id,
-                content: stopping ? "+1" : "rocket",
-              });
-
-              // The label is the state; changing it is what the comment does.
-              // The resulting labeled/unlabeled event is ignored below, so the
-              // deploy happens once, from this run.
-              try {
-                if (stopping) {
-                  await github.rest.issues.removeLabel({
-                    ...context.repo, issue_number: pr, name: label,
-                  });
-                } else {
-                  await github.rest.issues.addLabels({
-                    ...context.repo, issue_number: pr, labels: [label],
-                  });
-                }
-              } catch (e) {
-                // Already in the desired state (404 on remove, or the label
-                // exists) — not a failure, the deploy/teardown still runs.
-                core.info(`label update skipped: ${e.status ?? e.message}`);
-              }
-
-              return set(stopping ? "teardown" : "deploy", pr);
-            }
-
-            // pull_request events
-            const pr = payload.pull_request;
-            const action = payload.action;
-            const labelled = pr.labels.some((l) => l.name === label);
-
-            // Always clean up on close, labelled or not: a preview left behind
-            // by a removed label or a missed event should still go away.
-            if (action === "closed") return set("teardown", pr.number);
-
-            // Deploying a fork PR would run its Dockerfile and compose config
-            // on the host, and fork workflows get no secrets anyway.
-            if (pr.head.repo.fork) return set("none");
-
-            if (action === "labeled") {
-              return payload.label.name === label
-                ? set("deploy", pr.number)
-                : set("none");
-            }
-            if (action === "unlabeled") {
-              return payload.label.name === label
-                ? set("teardown", pr.number)
-                : set("none");
-            }
-
-            // opened / reopened / synchronize: only PRs that asked for one.
-            return labelled ? set("deploy", pr.number) : set("none");
-
-  deploy:
-    needs: triage
-    if: needs.triage.outputs.action == 'deploy'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write # sticky preview-URL comment
-    steps:
-      - name: Check required repo variables
-        run: |
-          missing=()
-          [ -z "$REPO_DIR" ] && missing+=(REPO_DIR)
-          [ -z "$PREVIEW_DIR" ] && missing+=(PREVIEW_DIR)
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Missing repo variables: ${missing[*]} — set them under Settings → Secrets and variables → Actions → Variables"
-            exit 1
-          fi
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/host-ssh
+      - uses: actions/setup-node@v7
         with:
-          tailscale-authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
-          ssh-key: ${{ secrets.PREVIEW_SSH_KEY }}
-          ssh-host: ${{ secrets.PREVIEW_SSH_HOST }}
-          hostname: presio-ci-${{ github.run_id }}
-
-      - name: Deploy preview
-        env:
-          SSH_HOST: ${{ secrets.PREVIEW_SSH_HOST }}
-          SSH_USER: ${{ secrets.PREVIEW_SSH_USER }}
-          PR: ${{ needs.triage.outputs.pr }}
+          node-version: 24
+      - name: Install dependencies
         run: |
-          # Variables expand locally; the heredoc is the remote script.
-          ssh -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" bash -se <<EOF
-          set -euo pipefail
-          git -C "$REPO_DIR" fetch --force origin \
-            "pull/$PR/head:refs/remotes/origin/pr-$PR"
-
-          git -C "$REPO_DIR" worktree remove --force "$PREVIEW_DIR/pr-$PR" 2>/dev/null || true
-          git -C "$REPO_DIR" worktree prune
-          # Belt-and-braces: a directory left behind by a crashed or
-          # overlapping run (not a registered worktree, so the remove above
-          # is a no-op) would otherwise make `add` fail with "already exists".
-          rm -rf "$PREVIEW_DIR/pr-$PR"
-          git -C "$REPO_DIR" worktree add --detach "$PREVIEW_DIR/pr-$PR" "remotes/origin/pr-$PR"
-
-          # Always take the compose file from main, never from the PR: the PR
-          # then cannot alter the config it is deployed with, and previews of
-          # branches older than this change still work. The fallback to the
-          # PR's own copy exists only to bootstrap this very first deployment,
-          # before the file has landed on main.
-          mkdir -p "$PREVIEW_DIR"
-          if ! git -C "$REPO_DIR" show origin/main:docker-compose.preview.yml \
-            > "$PREVIEW_DIR/docker-compose.preview.yml" 2>/dev/null; then
-            cp "$PREVIEW_DIR/pr-$PR/docker-compose.preview.yml" \
-              "$PREVIEW_DIR/docker-compose.preview.yml"
+          (cd worker && npm ci)
+          if [ "${{ github.event.action }}" != closed ]; then
+            (cd client && npm ci)
+            (cd server && npm ci)
           fi
 
-          cd "$PREVIEW_DIR"
-          BUILD_CONTEXT="$PREVIEW_DIR/pr-$PR" PR_NUMBER="$PR" \
-            docker compose -p "presio-pr-$PR" -f docker-compose.preview.yml up -d --build --remove-orphans
-          docker image prune -f >/dev/null
-          EOF
-
-      - name: Comment preview URL
-        uses: actions/github-script@v9
-        env:
-          # The PR number always comes from triage: context.issue is empty on
-          # a manual dispatch, and github.event.pull_request is absent when the
-          # trigger was a /preview comment.
-          PR: ${{ needs.triage.outputs.pr }}
-        with:
-          script: |
-            const n = Number(process.env.PR);
-            const body =
-              `**Preview ready:** https://staging-pr-${n}.presio.xyz\n\n` +
-              `Isolated local-mode deployment (SQLite, no shared state — no accounts). ` +
-              `Redeploys on every push while the \`preview\` label is on this PR. ` +
-              `Comment \`/preview stop\` (or remove the label) to tear it down; ` +
-              `closing the PR also tears it down.`;
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo, issue_number: n,
-            });
-            const existing = comments.find(
-              (c) => c.user.type === "Bot" && c.body.includes(`staging-pr-${n}.presio.xyz`),
-            );
-            if (existing) {
-              await github.rest.issues.updateComment({
-                ...context.repo, comment_id: existing.id, body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                ...context.repo, issue_number: n, body,
-              });
-            }
-
-  teardown:
-    needs: triage
-    if: needs.triage.outputs.action == 'teardown'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write # update the sticky comment
-    steps:
-      - name: Check required repo variables
-        run: |
-          missing=()
-          [ -z "$REPO_DIR" ] && missing+=(REPO_DIR)
-          [ -z "$PREVIEW_DIR" ] && missing+=(PREVIEW_DIR)
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Missing repo variables: ${missing[*]} — set them under Settings → Secrets and variables → Actions → Variables"
-            exit 1
-          fi
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/host-ssh
-        with:
-          tailscale-authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
-          ssh-key: ${{ secrets.PREVIEW_SSH_KEY }}
-          ssh-host: ${{ secrets.PREVIEW_SSH_HOST }}
-          hostname: presio-ci-${{ github.run_id }}
-
-      - name: Tear down preview
-        env:
-          SSH_HOST: ${{ secrets.PREVIEW_SSH_HOST }}
-          SSH_USER: ${{ secrets.PREVIEW_SSH_USER }}
-          PR: ${{ needs.triage.outputs.pr }}
-        run: |
-          ssh -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" bash -se <<EOF
-          set -euo pipefail
-          if [ -f "$PREVIEW_DIR/docker-compose.preview.yml" ]; then
-            cd "$PREVIEW_DIR"
-            # --rmi local drops the image compose built for this PR too —
-            # without it, every closed PR leaves a several-hundred-MB image
-            # behind forever (down only touches containers/networks/volumes).
-            PR_NUMBER="$PR" docker compose -p "presio-pr-$PR" \
-              -f docker-compose.preview.yml down -v --remove-orphans --rmi local || true
-          else
-            docker rm -f "presio-pr-$PR-preview-1" 2>/dev/null || true
-            docker volume rm "presio-pr-${PR}_data" 2>/dev/null || true
-            docker rmi "presio-pr-$PR-preview" 2>/dev/null || true
-          fi
-          git -C "$REPO_DIR" worktree remove --force "$PREVIEW_DIR/pr-$PR" 2>/dev/null || true
-          git -C "$REPO_DIR" worktree prune
-          docker image prune -f >/dev/null
-          EOF
-
-      # Only worth saying while the PR is still open — on close the preview
-      # going away is implied, and the note would just be noise.
-      - name: Note the teardown
+      - name: Deploy
         if: github.event.action != 'closed'
-        uses: actions/github-script@v9
+        id: deploy
+        working-directory: worker
         env:
-          PR: ${{ needs.triage.outputs.pr }}
-        with:
-          script: |
-            const n = Number(process.env.PR);
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo, issue_number: n,
-            });
-            const existing = comments.find(
-              (c) => c.user.type === "Bot" && c.body.includes(`staging-pr-${n}.presio.xyz`),
-            );
-            const body =
-              `**Preview torn down.** Comment \`/preview\` to start a new one.`;
-            if (existing) {
-              await github.rest.issues.updateComment({
-                ...context.repo, comment_id: existing.id, body,
-              });
-            }
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          npm run preview -- "pr-$PR" | tee /tmp/preview.log
+          echo "url=$(tail -1 /tmp/preview.log)" >> "$GITHUB_OUTPUT"
+      - name: Comment the address
+        if: github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          gh pr comment "$PR" --edit-last --create-if-none \
+            --body "**Preview:** $URL (updated on every push, deleted when this closes)"
+
+      - name: Delete
+        if: github.event.action == 'closed'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler preview delete --worker-name presio-preview --name "pr-$PR" --skip-confirmation

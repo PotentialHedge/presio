@@ -3,6 +3,7 @@
 environment  = "production"
 state_bucket = "presio-tofu-state"
 worker_name  = "presio"
+mail_domain  = "presio.xyz"
 
 hosts = {
   "next.presio.xyz"    = "presio.xyz"

@@ -22,3 +22,8 @@ variable "hosts" {
   description = "The host names the Worker answers, each with the zone it is in. The zones must be in the account already."
   type        = map(string)
 }
+
+variable "mail_domain" {
+  description = "The domain account emails are sent from: a zone in the account."
+  type        = string
+}
