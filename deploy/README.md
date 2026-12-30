@@ -169,6 +169,21 @@ docker run --rm -v presio-data:/data -v "$PWD:/backup" alpine \
 
 Restore by stopping the container and untarring back into the volume.
 
+### From Presio 3 with Supabase
+
+Start version 4 beside it, with accounts, on an empty data folder. Then bring the
+accounts and newsletter sign-ups over, from a place that reaches the old Postgres:
+
+```bash
+docker exec presio npm run import-accounts -- "postgres://postgres:<password>@<host>:5432/postgres"
+```
+
+It only reads the old database. People keep their password or GitHub login, but sign
+in once more; "Continue with GitHub" needs the new callback address in the OAuth app.
+It prints what it added and whom it left out, and can be run again. Shared decks and
+handout links don't come along. Decks kept in a browser are untouched as long as the
+address stays the same.
+
 ### Reporting a problem
 
 Include the output of `/healthz` (it reports the running version) and the
