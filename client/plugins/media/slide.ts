@@ -569,6 +569,7 @@ export function runSlide() {
     const seen = keyframesOf(item).join();
     if (seen !== item.seen) {
       item.seen = seen;
+      learnKeyframes(item);
       if (seen && !item.done && item.player.holdAt == null) item.player.hold?.(nextKeyframe(item));
     }
     if (!shown(item)) return;
@@ -582,6 +583,23 @@ export function runSlide() {
   /** Its keyframes: the deck's, else the ones an HTML page declares itself. */
   const keyframesOf = (item: Item): number[] =>
     item.p.keyframes.length ? item.p.keyframes : (item.player.keyframes ?? []);
+
+  // How many keyframes pages declared for themselves, by slide: learned here as
+  // a slide is built (ahead, too), sooner than the background, which counts
+  // the rest (background.ts), finds out.
+  const learned = new Map<number, number>();
+  const learnKeyframes = (item: Item) => {
+    if (!presenter || !presio.supports("stepCounts") || item.p.keyframes.length) return;
+    const first = item.layer.items.find((i) => keyframesOf(i).length);
+    if (first !== item) return;
+    learned.set(item.layer.slide, keyframesOf(item).length);
+    presio.slide.setStepCounts([...learned].map(([slide, count]) => ({ slide, count })));
+  };
+  const forgetKeyframes = () => {
+    if (!learned.size) return;
+    learned.clear();
+    presio.slide.setStepCounts([]);
+  };
 
   /** The first keyframe still ahead of it. */
   const nextKeyframe = (item: Item): number | null => {
@@ -638,12 +656,19 @@ export function runSlide() {
     };
   };
 
+  /** How many of its keyframes it has reached, for the controller to show. */
+  const progress = (item: Item): { index: number; count: number } => {
+    const times = keyframesOf(item);
+    const t = item.player.time!();
+    return { index: item.done ? times.length : times.filter((k) => k <= t + AT).length, count: times.length };
+  };
+
   // Claimed while there's a step to take, so the deck's next / previous
   // come here; checked as the media plays.
   const claimSteps = () => {
     if (!presenter || !presio.supports("steps")) return;
     const item = stepItem();
-    presio.slide.setSteps({ next: !!item && !!nextStep(item), prev: !!item && !!prevStep(item) });
+    presio.slide.setSteps(item ? { next: !!nextStep(item), prev: !!prevStep(item), ...progress(item) } : {});
   };
   if (presenter) window.setInterval(claimSteps, 200);
 
@@ -657,7 +682,7 @@ export function runSlide() {
         return;
       }
       // Claimed a moment ago, nothing to step to now: the slide moves.
-      presio.slide.setSteps({});
+      presio.slide.setSteps(item ? progress(item) : {});
       void presio.commands.execute(direction === "next" ? "presio.nextSlide" : "presio.prevSlide").catch(() => {});
     });
   }
@@ -768,6 +793,7 @@ export function runSlide() {
     }
     dropAhead();
     clearTimeout(settle);
+    forgetKeyframes();
     build();
     release(prev);
   };

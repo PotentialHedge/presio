@@ -22,6 +22,7 @@ import { authEnabled } from "@/lib/authMode";
 import { useClaim } from "@/hooks/useClaim";
 import { CurrentSlideCard } from "@/components/controller/CurrentSlideCard";
 import { NextSlideCard } from "@/components/controller/NextSlideCard";
+import { KeyframeCount, KeyframeProgress } from "@/components/controller/Keyframes";
 import { ThumbnailsCard } from "@/components/controller/ThumbnailsCard";
 import { ShortcutsEditor } from "@/components/controller/ShortcutsEditor";
 import { ControllerHeader } from "@/components/controller/ControllerHeader";
@@ -273,6 +274,8 @@ export function ControllerView({
   useSyncExternalStore(stepsHost.subscribeSteps, stepsHost.stepsRevision);
   const stepAhead = stepsHost.hasStep("next");
   const stepBack = stepsHost.hasStep("prev");
+  const steps = stepsHost.stepProgress();
+  const nextSlideKeyframes = stepsHost.stepCount(currentSlide + 1);
 
   // Tap the left/right half of the current slide to go back/forward on touch
   // devices. Disabled while pinch-zoom is active so panning or lifting
@@ -401,11 +404,13 @@ export function ControllerView({
           slide={currentSlide}
         />
       ),
+      detail: steps && <KeyframeProgress {...steps} />,
       // Plugins' buttons for the slide (the drawing tools' toggle).
       action: <PluginButtons host={plugins.host} plugins={plugins.plugins} location="controller.currentSlide" />,
     },
     nextSlide: {
       content: <NextSlideCard deck={deck} currentSlide={currentSlide} plugins={plugins} />,
+      detail: nextSlideKeyframes > 0 && <KeyframeCount count={nextSlideKeyframes} />,
     },
     thumbnails: {
       content: <ThumbnailsCard deck={deck} currentSlide={currentSlide} onGoTo={onGoTo} plugins={plugins} />,
@@ -603,6 +608,7 @@ export function ControllerView({
             onPrev={goPrev}
             stepAhead={stepAhead}
             stepBack={stepBack}
+            steps={steps}
             className="gap-2"
           />
         </div>
@@ -621,6 +627,7 @@ export function ControllerView({
             onPrev={goPrev}
             stepAhead={stepAhead}
             stepBack={stepBack}
+            steps={steps}
             pendingJump={pendingJump}
           />
           {!local && (

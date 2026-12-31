@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
+import { Diamond } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { StepProgress } from "@/lib/plugins/host";
 
 // The "1 / 12" slide counter, with the current page as an editable field so
 // clicking it jumps. Chrome-free at rest so it still reads as plain text; the
@@ -91,6 +93,7 @@ export function ControllerNav({
   onPrev = () => onGoTo(currentSlide - 1),
   stepAhead = false,
   stepBack = false,
+  steps = null,
   pendingJump = null,
   size = "default",
   showCount = true,
@@ -105,6 +108,8 @@ export function ControllerNav({
   /** A plugin has a step to take that way: the button works at the deck's ends too. */
   stepAhead?: boolean;
   stepBack?: boolean;
+  /** Where the slide is in its keyframes: Next is marked while it goes to one. */
+  steps?: StepProgress | null;
   pendingJump?: string | null;
   size?: "default" | "lg";
   showCount?: boolean;
@@ -112,6 +117,7 @@ export function ControllerNav({
 }) {
   const big = size === "lg";
   const buttonClass = big ? "flex-1 h-12 text-base" : undefined;
+  const toKeyframe = stepAhead && !!steps && steps.index < steps.count;
   return (
     <div className={cn("flex items-center gap-3", className)}>
       <Button
@@ -132,11 +138,14 @@ export function ControllerNav({
       )}
       <Button
         variant="outline"
-        className={buttonClass}
+        className={cn("relative", buttonClass)}
+        title={toKeyframe ? `Next keyframe (${steps.index + 1} of ${steps.count})` : undefined}
         onClick={onNext}
         disabled={currentSlide >= totalSlides && !stepAhead}
       >
         Next
+        {/* In the button's padding, so it comes and goes without moving anything. */}
+        {toKeyframe && <Diamond aria-hidden className={cn("absolute fill-primary text-primary", big ? "right-4 top-1/2 size-3 -translate-y-1/2" : "right-1 top-1 size-2")} />}
       </Button>
     </div>
   );

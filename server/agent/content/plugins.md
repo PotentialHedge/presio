@@ -338,8 +338,11 @@ presio.session          // { id, local, joinUrl, solo } — joinUrl is null for 
 presio.slide.current    // 1-based slide on this device
 presio.slide.total
 presio.slide.onChange(({ current, total }) => {})  // → unsubscribe()
-presio.slide.setSteps({ next, prev })      // presenter or solo ("steps"): claim next / previous for the plugin's own
-                                           // steps on this slide; dropped on a slide change
+presio.slide.setSteps({ next, prev, index, count })  // presenter or solo ("steps"): claim next / previous for the plugin's
+                                           // own steps on this slide; dropped on a slide change. index of count: how many
+                                           // are taken, shown on the controller as keyframes ("stepCounts")
+presio.slide.setStepCounts([{ slide, count }])  // presenter ("stepCounts"): how many each slide has, shown on Next Slide
+                                           // and the thumbnails; replaces the frame's last call
 presio.slide.onStep(direction => {})       // "next" | "prev", pressed while claimed: a step, not a slide
 presio.slide.setCovers([{ slide, x, y, w, h }], ready)  // "slide" surface ("covers"): where it draws over the page
                                            // (page fractions); a new page masks those parts, and hides this frame, until

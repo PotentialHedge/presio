@@ -35,6 +35,8 @@ export interface CardEntry {
   content: ReactNode;
   /** Header title; built-in cards take theirs from CARD_LABELS. */
   title?: string;
+  /** Shown beside the title (the slide's keyframes). */
+  detail?: ReactNode;
   action?: ReactNode;
 }
 
@@ -65,8 +67,11 @@ export function ControllerDashboard({
             title={cards[key].title ?? CARD_LABELS[key]}
             renderToolbar={() => (
               <div className="flex items-center justify-between w-full px-3 py-1.5 cursor-move select-none">
-                <span className="text-xs text-muted-foreground font-semibold">{cards[key].title ?? CARD_LABELS[key]}</span>
-                <div ref={keepDragsOut} className="flex items-center gap-1">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="truncate text-xs text-muted-foreground font-semibold">{cards[key].title ?? CARD_LABELS[key]}</span>
+                  {cards[key].detail}
+                </div>
+                <div ref={keepDragsOut} className="flex shrink-0 items-center gap-1">
                   {cards[key].action}
                   <button
                     type="button"

@@ -32,7 +32,7 @@ import { Layers, type PluginLayer } from "./layers";
 import { Messages, type WireEvent } from "./messages";
 import { Settings } from "./settings";
 import { Storage } from "./storage";
-import { Steps, type StepDirection } from "./steps";
+import { Steps, type StepDirection, type StepProgress } from "./steps";
 import { Covers, type PageCover } from "./covers";
 import {
   FULL_PAGE,
@@ -56,13 +56,13 @@ export { APP_COMMAND_PREFIX, type AppCommandHandler } from "./commands";
 export type { LayerItem, PluginLayer } from "./layers";
 export type { DeckChange, ExportMode, PageSize } from "./deck";
 export { audienceViewerId, type AudienceLink } from "./audience";
-export type { StepDirection } from "./steps";
+export type { StepDirection, StepProgress } from "./steps";
 export type { PageCover } from "./covers";
 
 /** What this host implements (presio.supports()). */
 export const HOST_CAPABILITIES: Capability[] = [
   "slide", "context", "settings", "storage", "messages", "commands", "deck", "layers", "history", "blobs", "clock", "ui", "panels",
-  "audience", "status", "viewerSheet", "palette", "viewers", "steps", "covers",
+  "audience", "status", "viewerSheet", "palette", "viewers", "steps", "covers", "stepCounts",
 ];
 
 /** A file the presenter picked for a button that asks for one. */
@@ -373,13 +373,23 @@ export class PluginHost implements HostCore {
     return this.steps.has(direction);
   }
 
+  /** How many steps plugins say a slide has (presio.slide.setStepCounts). */
+  stepCount(slide: number): number {
+    return this.steps.count(slide);
+  }
+
+  /** Where the current slide is in its steps; null when it has none. */
+  stepProgress(): StepProgress | null {
+    return this.steps.progress();
+  }
+
   /** The parts of this slide's page plugins draw over (media) and haven't
    *  drawn yet, to mask until they have; null when none (presio.slide.setCovers). */
   pageCover(slide: number): PageCover | null {
     return this.covers.cover(slide);
   }
 
-  /** Changes whenever any plugin's claims do (for useSyncExternalStore). */
+  /** Changes whenever any plugin's claims or step counts do (for useSyncExternalStore). */
   stepsRevision = () => this.steps.revision;
 
   subscribeSteps = (listener: () => void) => this.steps.subscribe(listener);

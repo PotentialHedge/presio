@@ -1385,6 +1385,9 @@
     }
     metaKeyframes();
     started = true;
+    // Said at once: a page off screen (one only making its poster) may wait
+    // long for the frames "ready" needs.
+    if (pageKeyframes) post({ type: "keyframes", times: pageKeyframes });
     // Ready once its first frame is on screen: until then what shows is the
     // page's markup before its script has set it up, which for many an
     // animation is its end state (all of it showing), not where it starts.
