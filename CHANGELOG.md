@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.1.0](https://github.com/PotentialHedge/presio/compare/v4.0.0...v4.1.0) (2026-12-31)
+
+
+### Features
+
+* a guide that lets agents make a presentation from scratch ([#215](https://github.com/PotentialHedge/presio/issues/215)) ([f94d34e](https://github.com/PotentialHedge/presio/commit/f94d34e4a0a2221d8487705fba24437b521605f2))
+* **controller:** show keyframes on the current slide, next slide and thumbnails ([#216](https://github.com/PotentialHedge/presio/issues/216)) ([951b636](https://github.com/PotentialHedge/presio/commit/951b636f375bf3002fe7fa2566305914ef1de600))
+
+
+### Bug Fixes
+
+* bring Umami back on Cloudflare ([#218](https://github.com/PotentialHedge/presio/issues/218)) ([c37630a](https://github.com/PotentialHedge/presio/commit/c37630ad0c42886028f2c9bebc1ab5761946b099))
+
 ## [4.0.0](https://github.com/PotentialHedge/presio/compare/v3.2.0...v4.0.0) (2026-12-30)
 
 
