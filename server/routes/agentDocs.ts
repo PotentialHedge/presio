@@ -44,6 +44,7 @@ const SITEMAP_PATHS = [
   "/llms.txt",
   "/llms-full.txt",
   "/AGENTS.md",
+  "/create.md",
   "/api.md",
   "/glossary.md",
   "/plugins.md",
@@ -69,7 +70,7 @@ export function registerAgentDocRoutes(app: express.Express, site: Site) {
     sendText(res, type, withBase(site.doc("llms-full.txt"), canonicalBaseUrl(req)));
   });
 
-  for (const name of ["AGENTS.md", "api.md", "index.md", "check.md", "glossary.md", "plugins.md"] as const) {
+  for (const name of ["AGENTS.md", "create.md", "api.md", "index.md", "check.md", "glossary.md", "plugins.md"] as const) {
     app.get(`/${name}`, (req, res) => {
       const base = canonicalBaseUrl(req);
       sendText(res, "text/markdown", withBase(site.doc(name), base), `${base}/${name}`);
@@ -91,7 +92,7 @@ export function registerAgentDocRoutes(app: express.Express, site: Site) {
   app.get("/robots.txt", (req, res) => {
     const base = canonicalBaseUrl(req);
     const body = [
-      "# AI agents: see /llms.txt for how to use Presio",
+      "# AI agents: see /llms.txt for how to use Presio, /create.md to make a presentation",
       "User-agent: *",
       "Allow: /",
       "",

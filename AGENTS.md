@@ -21,6 +21,7 @@ These are served live by the Express app (not static files):
 | `/llms.txt` | Agent index |
 | `/llms-full.txt` | Present + check playbook |
 | `/AGENTS.md` | Product agent brief |
+| `/create.md` | Making a talk from scratch: agent workflow, Typst template |
 | `/api.md` / `/openapi.json` | API docs |
 | `/plugins.md` | Building a plugin: agent workflow, manifest, `window.presio` API |
 | `/plugins/template/`, `/plugins/check.mjs`, `/sdk/v1/presio.d.ts` | Plugin template, checker and API types (built by `client/plugins/build.ts`) |

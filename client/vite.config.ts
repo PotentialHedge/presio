@@ -106,6 +106,7 @@ export default defineConfig({
       "/.well-known": "http://localhost:3001",
       "/llms.txt": "http://localhost:3001",
       "/llms-full.txt": "http://localhost:3001",
+      "/create.md": "http://localhost:3001",
       "/robots.txt": "http://localhost:3001",
       "/sitemap.xml": "http://localhost:3001",
       "/sitemap.md": "http://localhost:3001",

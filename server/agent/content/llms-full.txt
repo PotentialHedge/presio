@@ -2,6 +2,8 @@
 
 > Upload a PDF to start a local presentation, or validate Presio sidecar attachments.
 
+**No PDF yet?** If your user asked you to make a presentation, follow BASE/create.md first.
+
 ## Start a presentation (local, skip share)
 
 ```bash
