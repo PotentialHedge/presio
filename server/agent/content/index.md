@@ -2,10 +2,12 @@
 title: Presio
 description: Present PDF slideshows locally or live across devices — local by default, your PDF stays in the browser.
 canonical: BASE/
-last_updated: 2026-12-03
+last_updated: 2026-12-31
 ---
 
 # Presio
+
+**AI agents:** if your user asks you to make a presentation with Presio, follow BASE/create.md. They don't need a PDF: you write the slides, compile them and open them here. For everything else, start at BASE/llms.txt.
 
 Present PDF slideshows with a controller window and a mirrored viewer. Local by default: the PDF stays in your browser. Optionally log in and sync to share a session code across devices.
 
@@ -34,5 +36,6 @@ Log in and sync from the share screen to get a 6-character session code. Viewers
 
 - [Home](BASE/)
 - [Checker](BASE/check)
+- [Make a presentation (for agents)](BASE/create.md)
 - [Glossary](BASE/glossary.md)
 - [Full index](BASE/sitemap.md)

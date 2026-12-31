@@ -3,6 +3,7 @@ import type { Site } from "../../server/lib/site.js";
 import agents from "../../server/agent/content/AGENTS.md";
 import api from "../../server/agent/content/api.md";
 import check from "../../server/agent/content/check.md";
+import create from "../../server/agent/content/create.md";
 import glossary from "../../server/agent/content/glossary.md";
 import index from "../../server/agent/content/index.md";
 import llmsFull from "../../server/agent/content/llms-full.txt";
@@ -13,6 +14,7 @@ const docs: Record<string, string> = {
   "AGENTS.md": agents,
   "api.md": api,
   "check.md": check,
+  "create.md": create,
   "glossary.md": glossary,
   "index.md": index,
   "llms-full.txt": llmsFull,
