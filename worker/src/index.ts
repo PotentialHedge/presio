@@ -4,6 +4,7 @@
 
 import "../../server/lib/bundled.js";
 import { handleAsNodeRequest } from "cloudflare:node";
+import { waitUntil } from "cloudflare:workers";
 import { createServer } from "node:http";
 import { createApp } from "../../server/app.js";
 import { cleanupExpired } from "../../server/lib/cleanup.js";
@@ -22,7 +23,7 @@ export { SessionRoom } from "./room.js";
 /** Not a real port: only what ties the server to handleAsNodeRequest. */
 const PORT = 3001;
 
-createServer(createApp({ db: storage, accounts, live, site: workerSite })).listen(PORT);
+createServer(createApp({ db: storage, accounts, live, site: workerSite, background: (work) => waitUntil(work) })).listen(PORT);
 
 export default {
   async fetch(request: Request): Promise<Response> {
