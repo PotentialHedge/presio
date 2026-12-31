@@ -27,11 +27,14 @@ export interface AppDeps {
   accounts: Accounts | null;
   live: Live;
   site: Site;
+  /** Keeps work going after the response, where the platform would stop it (Workers). */
+  background?: (work: Promise<unknown>) => void;
 }
 
-export function createApp({ db, accounts, live, site }: AppDeps): express.Express {
+export function createApp({ db, accounts, live, site, background }: AppDeps): express.Express {
   const app = express();
   app.locals.accounts = accounts; // Read by auth.ts.
+  app.locals.background = background; // Read by lib/analytics.ts.
 
   // Exactly one reverse-proxy hop (Traefik) sits in front in production, so
   // trust one level of X-Forwarded-*. This is what makes `req.protocol` report

@@ -31,7 +31,7 @@ export function trackServer(req: express.Request, name: string, data: Record<str
       data: { ...data, ua: req.get("user-agent")?.slice(0, 80) },
     },
   };
-  fetch(new URL("/api/send", base), {
+  const sent = fetch(new URL("/api/send", base), {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": USER_AGENT },
     body: JSON.stringify(body),
@@ -39,4 +39,5 @@ export function trackServer(req: express.Request, name: string, data: Record<str
   }).catch(() => {
     // A lost event is never worth surfacing to an uploader.
   });
+  req.app.locals.background?.(sent);
 }
