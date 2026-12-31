@@ -43,7 +43,8 @@
     var stepListeners = [];
     // What this frame last claimed (presio.slide.setSteps): the host forgets
     // claims when the slide changes, and so does this.
-    var stepClaim = { next: false, prev: false };
+    var NO_STEPS = { next: false, prev: false, index: 0, count: 0 };
+    var stepClaim = NO_STEPS;
     var messageListeners = [];
     var contextListeners = [];
     var settingsListeners = [];
@@ -162,7 +163,7 @@
         each(contextListeners, api);
       },
       "slide.change": function (p) {
-        if (!ctx.slide || p.slide.current !== ctx.slide.current) stepClaim = { next: false, prev: false };
+        if (!ctx.slide || p.slide.current !== ctx.slide.current) stepClaim = NO_STEPS;
         ctx.slide = p.slide;
         each(slideListeners, ctx.slide);
         reportShown();
@@ -482,13 +483,25 @@
          * the plugin's own on the current slide (an animation's keyframes):
          * while claimed, they call onStep instead of changing the slide. A
          * slide change drops the claim; claim again for the new slide.
+         * `index` of `count` says how many of the steps are taken, for the
+         * controller to show.
          */
         setSteps: function (steps) {
           var next = !!(steps && steps.next);
           var prev = !!(steps && steps.prev);
-          if (next === stepClaim.next && prev === stepClaim.prev) return;
-          stepClaim = { next: next, prev: prev };
-          if (capabilities.indexOf("steps") >= 0) fire("slide.setSteps", { next: next, prev: prev, slide: ctx.slide.current });
+          var index = (steps && steps.index) || 0;
+          var count = (steps && steps.count) || 0;
+          if (next === stepClaim.next && prev === stepClaim.prev && index === stepClaim.index && count === stepClaim.count) return;
+          stepClaim = { next: next, prev: prev, index: index, count: count };
+          if (capabilities.indexOf("steps") >= 0) fire("slide.setSteps", { next: next, prev: prev, index: index, count: count, slide: ctx.slide.current });
+        },
+        /**
+         * How many steps slides have, [{ slide, count }], for the controller
+         * to show on Next Slide and the thumbnails. Each call replaces the
+         * last one's.
+         */
+        setStepCounts: function (counts) {
+          if (capabilities.indexOf("stepCounts") >= 0) fire("slide.setStepCounts", { counts: Array.isArray(counts) ? counts : [] });
         },
         /** The presenter pressed next or previous while it was claimed. */
         onStep: function (cb) { return subscribe(stepListeners, cb); },

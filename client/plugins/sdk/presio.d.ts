@@ -119,7 +119,7 @@ interface PresioAudienceChange {
 type PresioCapability =
   | "slide" | "context" | "settings" | "storage" | "messages" | "commands" | "deck" | "layers"
   | "history" | "blobs" | "clock" | "ui" | "panels" | "audience" | "status" | "viewerSheet" | "palette" | "viewers"
-  | "steps" | "covers";
+  | "steps" | "covers" | "stepCounts";
 
 /** Why a call failed: an Error with one of these as `code`. */
 type PresioErrorCode = "MethodNotFound" | "PermissionDenied" | "InvalidParams" | "Unavailable" | "Internal";
@@ -162,8 +162,13 @@ interface Presio {
     /** Presenter, or a solo device ("steps"): claim the deck's next and / or previous for steps
      *  of the plugin's own on the current slide (an animation's keyframes).
      *  While claimed they call onStep instead of changing the slide. A slide
-     *  change drops the claim: claim again for the new slide. */
-    setSteps(steps: { next?: boolean; prev?: boolean }): void;
+     *  change drops the claim: claim again for the new slide.
+     *  index of count: how many of the steps are taken, for the controller to
+     *  show ("Keyframe 2 of 4"; "stepCounts"). */
+    setSteps(steps: { next?: boolean; prev?: boolean; index?: number; count?: number }): void;
+    /** Presenter ("stepCounts"): how many steps slides have, shown on Next
+     *  Slide and the thumbnails. Replaces what this frame said before. */
+    setStepCounts(counts: { slide: number; count: number }[]): void;
     onStep(cb: (direction: "next" | "prev") => void): Unsubscribe;
     /** "slide" surface ("covers"): where this frame draws over the page, in
      *  page fractions (a video where the PDF has a placeholder). On a slide

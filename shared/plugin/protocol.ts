@@ -114,6 +114,9 @@ export const CAPABILITIES = [
   /** Where a "slide" surface draws over the page, masked on a new page
    *  until it has drawn it (presio.slide.setCovers). */
   "covers",
+  /** How many steps each slide has and how far through them the current one
+   *  is, for the controller to show (presio.slide.setStepCounts). */
+  "stepCounts",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

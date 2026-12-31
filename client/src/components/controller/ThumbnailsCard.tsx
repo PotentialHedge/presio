@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { renderPageInto, STILL_WIDTH } from "@/lib/pdf";
 import type { Deck } from "@/lib/deck";
+import { KeyframeBadge } from "@/components/controller/Keyframes";
 import { SlideLayers } from "@/components/plugins/SlideLayers";
 import { PluginThumbnailMenuItems } from "@/components/plugins/PresenterPlugins";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuTrigger } from "@/components/ui/context-menu";
 import type { PluginHostState } from "@/lib/plugins/usePluginHost";
+
+/** A thumbnail's keyframe count, following the plugin that counts them. */
+function ThumbnailKeyframes({ host, slide }: { host: PluginHostState["host"]; slide: number }) {
+  const count = useSyncExternalStore(host.subscribeSteps, () => host.stepCount(slide));
+  return count > 0 ? <KeyframeBadge count={count} /> : null;
+}
 
 export function ThumbnailsCard({
   deck,
@@ -123,6 +130,7 @@ export function ThumbnailsCard({
           />
           {/* The tile has the page's shape, so layers just fill it. */}
           {plugins && <SlideLayers plugins={plugins} slide={num} mode="static" />}
+          {plugins && <ThumbnailKeyframes host={plugins.host} slide={num} />}
         </button>
       ))}
     </div>

@@ -3,12 +3,27 @@
 // runtime's snapshot, see html-runtime.js) in a sandboxed frame of its own,
 // off screen at the item's shape, one animation at a time.
 
-import type { Placement } from "./placements";
+import { parseKeyframes, type Placement } from "./placements";
 
 const WIDTH = 960;
 const TIMEOUT_MS = 20_000;
 
 let queue: Promise<unknown> = Promise.resolve();
+
+// By document: the keyframes its page declared while its poster was made.
+const declared = new WeakMap<() => string, number[]>();
+let onDeclared = () => {};
+
+/** Called when a page declares keyframes (expectedKeyframes may have changed). */
+export function watchKeyframes(cb: () => void) {
+  onDeclared = cb;
+}
+
+/** The keyframes an animation will have: the deck's, else its page's own — as
+ *  it declared them when its poster was made, or before that by its meta tag. */
+export function expectedKeyframes(p: Placement): number[] {
+  return p.keyframes.length ? p.keyframes : ((p.srcdoc && declared.get(p.srcdoc)) ?? p.metaKeyframes);
+}
 
 /** A PNG data URL of the animation at its poster time, or null. */
 export function htmlPoster(p: Placement): Promise<string | null> {
@@ -38,6 +53,9 @@ function snapshot(p: Placement): Promise<string | null> {
       if (e.source !== f.contentWindow || e.data?.presio !== "html") return;
       if (e.data.type === "needBlobs") {
         f.contentWindow?.postMessage({ presio: "html", cmd: "blobs", blobs: p.blobs?.() ?? {} }, "*");
+      } else if (e.data.type === "keyframes") {
+        declared.set(p.srcdoc!, parseKeyframes(e.data.times));
+        onDeclared();
       } else if (e.data.type === "ready") {
         f.contentWindow?.postMessage({ presio: "html", cmd: "snapshot", t: p.posterAt, scale: 1 }, "*");
       } else if (e.data.type === "snapshot") {

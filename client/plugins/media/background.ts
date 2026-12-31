@@ -1,8 +1,10 @@
 // The presenter's hidden surface: posters for every slide's media (so Next
-// Slide and the thumbnails show them), autoplay on arriving at a slide, the
+// Slide and the thumbnails show them), how many keyframes each slide has (shown
+// in the same places), autoplay on arriving at a slide, the
 // keyboard shortcuts, and baking media into a downloaded PDF.
 
 import { isHtml, isPlayable, readPlacements, release, type Placement, type Placements } from "./placements";
+import { expectedKeyframes, watchKeyframes } from "./html-poster";
 import { poster } from "./posters";
 import { parseState, parseTime, sendState, type MediaState, type TimeMessage } from "./protocol";
 
@@ -31,6 +33,23 @@ export function runBackground() {
     const auto = onSlide().find((p) => p.autoplay);
     state = sendState(presio.slide.current, auto?.id ?? null, auto ? "play" : "pause", state);
   };
+
+  // How many keyframes next steps through on each slide: those of the first
+  // item with any, the one it steps unless another is used (slide.ts).
+  let countsKey = "";
+  const reportKeyframes = () => {
+    if (!presio.supports("stepCounts")) return;
+    const counts = [...placements].flatMap(([slide, list]) => {
+      const count = list.map((p) => expectedKeyframes(p).length).find((n) => n > 0);
+      return count ? [{ slide, count }] : [];
+    });
+    const key = JSON.stringify(counts);
+    if (key === countsKey) return;
+    countsKey = key;
+    presio.slide.setStepCounts(counts);
+  };
+  // An animation's page declares its own once its poster is being made.
+  watchKeyframes(reportKeyframes);
 
   // Generate posters lazily in priority order around the current slide (next
   // slide first for NextSlideCard), pausing on slide changes so offscreen
@@ -98,6 +117,7 @@ export function runBackground() {
     }
     release(placements);
     placements = next;
+    reportKeyframes();
     posterGen++;
     completedPosters.clear();
     lastActivityAt = performance.now();

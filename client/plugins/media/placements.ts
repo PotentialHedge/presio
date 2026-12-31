@@ -54,6 +54,9 @@ export interface Placement {
   /** Video files and HTML animations: moments (s, ascending, after the
    *  start) the presenter's next / previous step to, holding at each. */
   keyframes: number[];
+  /** HTML animations: the keyframes the page's meta tag declares. The page may
+   *  change them once it runs, so they only tell how many to expect. */
+  metaKeyframes: number[];
 }
 
 /** Placements by slide; no entry = no media. */
@@ -196,6 +199,7 @@ export async function readPlacements(): Promise<Placements> {
       aspect: m.w_pt / m.h_pt,
       posterAt: typeof m.poster_at === "number" && m.poster_at >= 0 ? m.poster_at : undefined,
       keyframes: kind === "html" || ((kind === "file" || kind === "url") && typeof m.mime === "string" && m.mime.startsWith("video/")) ? parseKeyframes(m.keyframes) : [],
+      metaKeyframes: kind === "html" ? metaKeyframes(htmlFiles.get(m.filename as string)!) : [],
     };
     if (![placement.x, placement.y, placement.w, placement.h].every(Number.isFinite) || placement.w <= 0 || placement.h <= 0) continue;
     const list = out.get(m.slide) ?? [];
@@ -207,10 +211,19 @@ export async function readPlacements(): Promise<Placements> {
 
 /** Keyframes as given: numbers of seconds after the start, sorted, without
  *  repeats (ones closer than a tenth of a second count once). */
-function parseKeyframes(value: unknown): number[] {
+export function parseKeyframes(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
   const times = value.filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t > 0.05).sort((a, b) => a - b);
   return times.filter((t, i) => i === 0 || t - times[i - 1] >= 0.1).slice(0, 100);
+}
+
+/** An animation page's <meta name="presio-keyframes" content="2, 4.5">, read
+ *  without running it. */
+function metaKeyframes(html: Uint8Array): number[] {
+  const text = new TextDecoder().decode(html);
+  if (!text.includes("presio-keyframes")) return [];
+  const meta = new DOMParser().parseFromString(text, "text/html").querySelector('meta[name="presio-keyframes"]');
+  return parseKeyframes((meta?.getAttribute("content") ?? "").split(/[\s,;]+/).map(parseFloat));
 }
 
 const TEXT_EXT = /\.(html?|m?js|css|json|svg|txt|csv|xml|glsl|frag|vert)$/i;
