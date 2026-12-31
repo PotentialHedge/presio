@@ -59,8 +59,8 @@ A folder with `deck.typ` and one folder per animation. This compiles as it is:
 ]
 ```
 
-- `= Heading` starts a slide. Put `#speaker-notes[…]` on every slide: what to say, not what the slide already says. Markdown works.
-- The page is 32 × 18 cm. A slide that overflows silently becomes two, and its notes land on the second: the PDF must have exactly as many pages as you planned.
+- `= Heading` starts a slide. Put `#speaker-notes[…]` on every slide: what to say, not what the slide already says. For bold or lists, pass a markdown string instead: `#speaker-notes("Say **this** first.\n\n- one\n- two")`.
+- The page is 32 × 18 cm. A slide that overflows silently becomes two, and its notes land on the second: the PDF must have exactly as many pages as you planned, which the checker can't tell you. Keep headings to about 30 characters so they stay on one line.
 - One idea per slide, few words, 24pt or larger. Set a font the user has (`typst fonts`) and one accent colour. Prefer a picture, a chart or an animation to a list.
 - `media` also takes GIFs, MP4/WebM (with a `placeholder:` image) and YouTube or Vimeo links.
 
@@ -69,9 +69,10 @@ A folder with `deck.typ` and one folder per animation. This compiles as it is:
 Give the talk at least one where movement explains something. It is an ordinary web page:
 
 - Keep it in one `index.html` with its CSS and JavaScript inline. Other files it loads must be listed in `assets: (path("scatter/main.js"),)`.
-- Drive it with `requestAnimationFrame` and the time passed to it, or with CSS animations: Presio plays, pauses and seeks them. White background, `width: 100%; height: 100%`, no scrolling.
-- Let the presenter play with it: sliders, buttons and dragging all work. Form fields reach the audience by themselves; for anything else call `presio.sync({ get: () => state, set: (s) => { state = s } })` inside `if (window.presio)`.
+- Drive it with `requestAnimationFrame` and the time passed to it, or with CSS animations: Presio plays, pauses and seeks them. White background, `width: 100%; height: 100%`, no scrolling. If it repeats, let the page loop by itself: with `duration:` set, every loop starts the page afresh and undoes what the presenter changed.
+- Let the presenter play with it: sliders, buttons and dragging all work. Keep them out of the bottom fifth, where Presio shows its playback bar. Form fields reach the audience by themselves; for anything else call `presio.sync({ get: () => state, set: (s) => { state = s } })` inside `if (window.presio)`.
 - `placeholder:` is what everyone else sees in a normal PDF viewer, so make it a real still of the animation: an SVG you write, or a screenshot. Give it `width: 100%` and the same proportions as `aspect-ratio:`, or it won't line up with the animation.
+- All options (`sync`, `keyframes`, `poster-at`, …): https://github.com/PotentialHedge/presio-typst-package#readme
 
 ## 4. Open it
 
@@ -82,7 +83,7 @@ curl -s -F file=@deck.pdf BASE/api/check                # notes and media are va
 curl -s -F file=@deck.pdf BASE/api/present              # returns "url"
 ```
 
-Open the returned `url` in the user's browser (`open`, `xdg-open` or `start`), or give it to them. It works once: the browser keeps the PDF and the server's copy is deleted.
+Open the returned `url` in the user's browser (`open`, `xdg-open` or `start`), or give it to them. It works once: the browser keeps the PDF and the server's copy is deleted. To try the deck in a browser of your own first, upload it separately for that.
 
 This sends the PDF to BASE for that moment. If the talk is confidential, skip both `curl` calls and have the user drop `deck.pdf` on BASE instead, where it never leaves their browser.
 
